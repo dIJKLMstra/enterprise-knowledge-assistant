@@ -272,13 +272,25 @@ def retrieve_and_answer(
     generator: DeepSeekGenerator | None,
     top_k: int = 5,
     min_score: float | None = 0.0,
+    principal_tags: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[list[RetrievedChunk], Answer]:
     """给 API 层复用的组合入口。
 
     刻意保持同步：embedding 与生成都是阻塞调用。FastAPI 里用普通 `def` 端点
     会自动扔到线程池；写成 async 反而会把事件循环卡住。
+
+    `principal_tags` 必须由调用方传入（不要在这里默认成 public），
+    让「忘了传身份」在类型层面就可见，而不是默默拿到最小权限、
+    以为自己在做鉴权而实际上什么都没验。
     """
-    results = retrieve(conn, embedder, question, top_k=top_k, min_score=min_score)
+    results = retrieve(
+        conn,
+        embedder,
+        question,
+        top_k=top_k,
+        min_score=min_score,
+        principal_tags=principal_tags,
+    )
     if generator is None or not results:
         return results, answer_extractively(results)
     return results, answer_with_llm(question, results, generator)

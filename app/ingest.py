@@ -16,6 +16,12 @@ from pathlib import Path
 
 from psycopg.rows import dict_row
 
+from .acl import (
+    DEFAULT_DOCUMENT_TAGS,
+    normalize_tags,
+    parse_frontmatter,
+    resolve_document_tags,
+)
 from .chunking import CHUNKER_VERSION, chunk_text
 from .config import PROJECT_ROOT, Settings, default_model_for
 from .db import format_vector
@@ -25,6 +31,7 @@ TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "pgdata", ".kilo", ".codewhale"}
 
 # 参与“是否需要重新入库”判断的全部字段。名单之外的列变化不触发重嵌。
+# acl_tags 刻意不在这里：权限变了向量没变，重建一次毫无意义（见 ingest_file 的 acl 分支）。
 STALENESS_COLUMNS = (
     "content_hash",
     "embedding_provider",
@@ -41,7 +48,7 @@ STALENESS_COLUMNS = (
 class FileResult:
     path: str
     chunks: int
-    status: str  # inserted / updated / skipped / removed / empty / failed
+    status: str  # inserted / updated / skipped / removed / empty / acl / failed
     detail: str = ""
 
 
@@ -132,10 +139,13 @@ def source_path_for(path: Path) -> str:
 
 
 def _fetch_existing(conn, rel: str) -> dict | None:
+    # acl_tags 不在 STALENESS_COLUMNS 里（它不影响向量），但需要读出来做比较，
+    # 所以单独列出，与签名校验用的列区分开。
+    columns = ", ".join(STALENESS_COLUMNS)
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             f"""
-            SELECT id, {", ".join(STALENESS_COLUMNS)}
+            SELECT id, acl_tags, {columns}
             FROM documents WHERE source_path = %s
             """,
             (rel,),
@@ -149,9 +159,13 @@ def ingest_file(
     params: IngestParams,
     *,
     force: bool,
+    default_acl: tuple[str, ...] = DEFAULT_DOCUMENT_TAGS,
 ) -> FileResult:
     rel = source_path_for(path)
-    text = read_text(path)
+    raw_text = read_text(path)
+    # frontmatter 必须剥离再切分：它不能进 chunk，否则元数据会污染向量与引用上下文。
+    meta_block, text = parse_frontmatter(raw_text)
+    acl_tags = resolve_document_tags(meta_block, default_tags=default_acl)
     chunks = chunk_text(text, size=params.chunk_size, overlap=params.chunk_overlap)
 
     with conn.transaction():
@@ -163,6 +177,7 @@ def ingest_file(
                 return FileResult(rel, 0, "removed", "文件已无有效文本，旧记录已删除")
             return FileResult(rel, 0, "empty", "没有可切分的文本")
 
+        # content_hash 只覆盖正文（frontmatter 之外）：改 acl 不应被当成内容变更。
         content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
         signature = params.signature(content_hash)
         unchanged = (
@@ -171,7 +186,20 @@ def ingest_file(
             and tuple(existing[column] for column in STALENESS_COLUMNS) == signature
         )
         if unchanged:
-            return FileResult(rel, len(chunks), "skipped", "内容与向量参数均未变化")
+            stored_acl = tuple(existing["acl_tags"] or ())
+            if stored_acl == acl_tags:
+                return FileResult(rel, len(chunks), "skipped", "内容与向量参数均未变化")
+            # 向量没变，只是权限变了：只更新 ACL，不白烧一次重嵌。
+            conn.execute(
+                "UPDATE documents SET acl_tags = %s, updated_at = now() WHERE id = %s",
+                (list(acl_tags), existing["id"]),
+            )
+            return FileResult(
+                rel,
+                len(chunks),
+                "acl",
+                f"仅权限变化: {list(stored_acl)} -> {list(acl_tags)}",
+            )
 
         vectors = embedder.embed(chunks)
         if len(vectors) != len(chunks):
@@ -192,6 +220,7 @@ def ingest_file(
             params.chunk_overlap,
             params.max_seq_length,
             params.chunker_version,
+            list(acl_tags),
         )
 
         if existing:
@@ -214,7 +243,7 @@ def ingest_file(
                 SET content_hash = %s, title = %s, byte_size = %s,
                     embedding_provider = %s, embedding_model = %s, embedding_dim = %s,
                     chunk_size = %s, chunk_overlap = %s, max_seq_length = %s,
-                    chunker_version = %s, updated_at = now()
+                    chunker_version = %s, acl_tags = %s, updated_at = now()
                 WHERE id = %s
                 """,
                 (*meta, doc_id),
@@ -226,9 +255,9 @@ def ingest_file(
                 INSERT INTO documents (
                     source_path, content_hash, title, byte_size,
                     embedding_provider, embedding_model, embedding_dim,
-                    chunk_size, chunk_overlap, max_seq_length, chunker_version
+                    chunk_size, chunk_overlap, max_seq_length, chunker_version, acl_tags
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (rel, *meta),
@@ -277,6 +306,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--chunk-size", type=int, help="每块字符数，覆盖 CHUNK_SIZE")
     parser.add_argument("--chunk-overlap", type=int, help="块间重叠字符数，覆盖 CHUNK_OVERLAP")
     parser.add_argument("--force", action="store_true", help="内容未变化也重新切分入库")
+    parser.add_argument(
+        "--acl",
+        help=(
+            "本次导入的默认可见组（逗号分隔），例如 --acl public,hr。"
+            "文件 frontmatter 里的 acl: 优先于它；两者都没有时默认 public。"
+            "传空串表示无人可见（相当于封存）。"
+        ),
+    )
     parser.add_argument("--reset", action="store_true", help="删除并重建 chunks/documents 表")
     parser.add_argument("--no-index", action="store_true", help="不建向量索引（维度超过 2000 时使用）")
     parser.add_argument(
@@ -354,6 +391,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
+    # 未给 --acl 时用 public；显式给空串则得到空元组（无人可见）。
+    # 这个区别很重要：一个是“没指定”，一个是“主动封存”。
+    default_acl = (
+        DEFAULT_DOCUMENT_TAGS if args.acl is None else normalize_tags(args.acl)
+    )
+
     targets = [Path(p) for p in (args.paths or ["data/samples"])]
     targets = [p if p.is_absolute() else (PROJECT_ROOT / p) for p in targets]
 
@@ -415,7 +458,14 @@ def main(argv: list[str] | None = None) -> int:
 
         for path in files:
             try:
-                result = ingest_file(conn, path, embedder, params, force=args.force)
+                result = ingest_file(
+                    conn,
+                    path,
+                    embedder,
+                    params,
+                    force=args.force,
+                    default_acl=default_acl,
+                )
             except Exception as exc:  # noqa: BLE001 - 单文件失败不阻断整批
                 conn.rollback()
                 result = FileResult(source_path_for(path), 0, "failed", str(exc))

@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS documents (
     -- fake/openai 等与长度无关的 provider 记 0。
     max_seq_length     INTEGER     NOT NULL DEFAULT 0,
     chunker_version    INTEGER     NOT NULL,
+    -- 文档可见的组标签。空数组 = 无人可见（fail-closed）。
+    -- 不参与向量签名：ACL 变了向量没变，不该触发重嵌。
+    acl_tags           TEXT[]      NOT NULL DEFAULT '{}',
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -34,3 +37,6 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 
 CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks (document_id);
+
+-- ACL 过滤是数组重叠（&&），GIN 是它的标准索引。
+CREATE INDEX IF NOT EXISTS documents_acl_tags_idx ON documents USING GIN (acl_tags);

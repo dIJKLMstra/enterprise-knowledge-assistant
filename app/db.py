@@ -25,6 +25,7 @@ REQUIRED_DOCUMENT_COLUMNS = {
     "chunk_overlap",
     "max_seq_length",
     "chunker_version",
+    "acl_tags",
     "updated_at",
 }
 

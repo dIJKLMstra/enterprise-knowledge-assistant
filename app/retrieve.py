@@ -11,12 +11,9 @@ from dataclasses import dataclass
 import psycopg
 from psycopg.rows import dict_row
 
+from .acl import DEFAULT_PRINCIPAL_TAGS, normalize_tags
 from .db import format_vector
 from .embedding import Embedder
-
-# 预留：W3 的 ACL 过滤会替换成 join doc_acl 的真实条件。
-# 保持为常量是为了让「权限是检索的前置条件」在代码里显式可见。
-_ACL_CLAUSE = "TRUE"
 
 
 class RetrievalError(RuntimeError):
@@ -32,6 +29,7 @@ class RetrievedChunk:
     chunk_index: int
     content: str
     score: float
+    acl_tags: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -47,8 +45,9 @@ def retrieve(
     *,
     top_k: int = 5,
     min_score: float | None = 0.0,
+    principal_tags: tuple[str, ...] | list[str] | None = None,
 ) -> list[RetrievedChunk]:
-    """按 cosine 相似度取 top_k。
+    """按 cosine 相似度取 top_k，**只返回调用方有权限看到的文档**。
 
     score = 1 - cosine_distance，范围 [-1, 1]，越大越相似。
     排序与 score 用的是同一个 `<=>` 操作符，所以两者严格同调。
@@ -57,6 +56,13 @@ def retrieve(
     `min_score` 在 LIMIT 之后过滤（精炼而非补足）。这是故意的：
     宁可返回 3 条高相关的，也不拿 2 条不相关的凑满 5 条。
     过滤后为空时由调用方走拒答分支，而不是拖一堆噪声去生成。
+
+    ACL 与 `min_score` 的地位不同：ACL 在 SQL 的 WHERE 里，**先于 LIMIT**。
+    否则会先取全库 top-k 再在内存里剔除无权限的，结果是
+    「有权限但排名靠后的文档被挤掉」—— 用户看到的不是自己能看到的最优结果。
+
+    `principal_tags` 为 None 时只给 public；显式给空元组则什么都看不到。
+    此时直接返回空，连查询都不发（空身份没有任何命中可言）。
     """
     query = query.strip()
     if not query:
@@ -64,26 +70,31 @@ def retrieve(
     if top_k <= 0:
         return []
 
+    tags = normalize_tags(principal_tags) if principal_tags is not None else DEFAULT_PRINCIPAL_TAGS
+    if not tags:
+        return []
+
     vector = embedder.embed([query])[0]
     literal = format_vector(vector)
     with conn.cursor(row_factory=dict_row) as cur:
         try:
             rows = cur.execute(
-                f"""
+                """
                 SELECT c.id              AS chunk_id,
                        c.document_id     AS document_id,
                        d.source_path     AS source_path,
                        d.title           AS title,
                        c.chunk_index     AS chunk_index,
                        c.content         AS content,
+                       d.acl_tags        AS acl_tags,
                        1 - (c.embedding <=> %s::vector) AS score
                 FROM chunks c
                 JOIN documents d ON d.id = c.document_id
-                WHERE {_ACL_CLAUSE}
+                WHERE d.acl_tags && %s::text[]
                 ORDER BY c.embedding <=> %s::vector
                 LIMIT %s
                 """,
-                (literal, literal, top_k),
+                (literal, list(tags), literal, top_k),
             ).fetchall()
         except psycopg.errors.DataException as exc:
             # 典型场景：换了 embedding 模型但忘了重新入库。

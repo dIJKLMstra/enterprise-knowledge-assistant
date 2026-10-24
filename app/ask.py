@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from .acl import parse_principal
 from .config import Settings, default_model_for
 from .db import connect
 from .embedding import build_embedder
@@ -41,7 +42,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="不调用生成模型，只摘原文（无 key 或只想验证检索时用）",
     )
-    parser.add_argument("--show-chunks", action="store_true", help="打印检索命中的原文片段")
+    parser.add_argument(
+        "--groups",
+        help=(
+            "以哪些组的身份检索（逗号分隔），例如 --groups public,hr。"
+            "不传时只有 public；传空串则什么都看不到。"
+        ),
+    )
+    parser.add_argument(
+        "--show-chunks", action="store_true", help="打印检索命中的原文片段"
+    )
     return parser
 
 
@@ -125,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"提示: {exc}，退到抽取式回答（--extractive 同效）", file=sys.stderr)
 
     top_k = args.top_k if args.top_k is not None else settings.top_k
+    principal_tags = parse_principal(args.groups)
     try:
         conn = connect(settings.database_url)
     except Exception as exc:  # noqa: BLE001
@@ -133,10 +144,18 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     try:
-        print(f"embedding: {embedder.name} (dim={embedder.dim})  top_k={top_k}")
+        print(
+            f"embedding: {embedder.name} (dim={embedder.dim})  top_k={top_k}  "
+            f"身份: {list(principal_tags) or '（无）'}"
+        )
         try:
             results = retrieve(
-                conn, embedder, question, top_k=top_k, min_score=args.min_score
+                conn,
+                embedder,
+                question,
+                top_k=top_k,
+                min_score=args.min_score,
+                principal_tags=principal_tags,
             )
         except RetrievalError as exc:
             return _fail(str(exc))

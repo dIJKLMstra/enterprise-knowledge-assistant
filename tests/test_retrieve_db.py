@@ -3,9 +3,10 @@
     EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
         .venv/bin/python -m unittest tests.test_retrieve_db -v
 
-重点不是「能查出东西」，而是两件容易回归的事：
+重点不是「能查出东西」，而是三件容易回归的事：
 1. 排序确实按余弦相似度，score 与顺序一致；
-2. 维度不匹配时给的是可操作提示，而不是 pgvector 的原始报错。
+2. 维度不匹配时给的是可操作提示，而不是 pgvector 的原始报错；
+3. ACL 过滤发生在 SQL 的 WHERE 里、**先于 LIMIT** —— 这条最容易被无意改坏。
 """
 
 from __future__ import annotations
@@ -49,10 +50,12 @@ class RetrieveDbTest(unittest.TestCase):
             "hr.md",
             "# 休假制度\n\n员工入职满一年后享有带薪年假，未休完最多结转五天。\n\n"
             "## 病假\n\n病假需要二级以上医院证明。\n",
+            acl=("hr",),
         )
         self._ingest(
             "expense.md",
             "# 报销办法\n\n出差住宿按城市分级，一线城市每晚不超过六百元。\n",
+            acl=("public",),
         )
 
     def tearDown(self):
@@ -60,13 +63,28 @@ class RetrieveDbTest(unittest.TestCase):
         self.conn.close()
         self.tmp.cleanup()
 
-    def _ingest(self, name: str, text: str) -> None:
+    @staticmethod
+    def _names(results) -> set[str]:
+        """source_path 在临时目录下是绝对路径，按文件名比较更稳。"""
+        return {Path(item.source_path).name for item in results}
+
+    def _ingest(self, name: str, text: str, *, acl=("public",)) -> None:
         path = Path(self.tmp.name) / name
         path.write_text(text, encoding="utf-8")
-        ingest_file(self.conn, path, self.embedder, self.params, force=False)
+        ingest_file(
+            self.conn, path, self.embedder, self.params, force=False, default_acl=acl
+        )
+
+    # ---------- 基础检索 ----------
 
     def test_returns_ranked_results(self):
-        results = retrieve(self.conn, self.embedder, "年假没休完怎么结转", top_k=5)
+        results = retrieve(
+            self.conn,
+            self.embedder,
+            "年假没休完怎么结转",
+            top_k=5,
+            principal_tags=("hr",),
+        )
         self.assertTrue(results)
         scores = [item.score for item in results]
         self.assertEqual(scores, sorted(scores, reverse=True))
@@ -75,21 +93,35 @@ class RetrieveDbTest(unittest.TestCase):
             self.assertIsInstance(item.chunk_index, int)
 
     def test_respects_top_k(self):
-        results = retrieve(self.conn, self.embedder, "年假", top_k=2)
-        self.assertLessEqual(len(results), 2)
+        results = retrieve(
+            self.conn, self.embedder, "年假", top_k=1, principal_tags=("hr",)
+        )
+        self.assertEqual(len(results), 1)
 
     def test_empty_query_returns_nothing(self):
-        self.assertEqual(retrieve(self.conn, self.embedder, "   ", top_k=3), [])
+        results = retrieve(
+            self.conn, self.embedder, "   ", top_k=3, principal_tags=("public",)
+        )
+        self.assertEqual(results, [])
 
     def test_min_score_filters_everything_out(self):
         # 阈值高到没有任何向量能过：验证「无命中」是一条真实分支
-        results = retrieve(self.conn, self.embedder, "年假", top_k=5, min_score=0.999999)
+        results = retrieve(
+            self.conn,
+            self.embedder,
+            "年假",
+            top_k=5,
+            min_score=0.999999,
+            principal_tags=("hr",),
+        )
         self.assertEqual(results, [])
 
     def test_dimension_mismatch_gives_actionable_message(self):
         wrong = FakeEmbedder(dim=256)
         with self.assertRaises(RetrievalError) as ctx:
-            retrieve(self.conn, wrong, "年假", top_k=3)
+            retrieve(
+                self.conn, wrong, "年假", top_k=3, principal_tags=("hr",)
+            )
         message = str(ctx.exception)
         self.assertIn("维度", message)
         self.assertIn("--reset", message)
@@ -99,11 +131,79 @@ class RetrieveDbTest(unittest.TestCase):
         self._ingest(
             "expense.md",
             "# 报销办法\n\n出差住宿按城市分级，一线城市每晚不超过八百元。\n",
+            acl=("public",),
         )
-        results = retrieve(self.conn, self.embedder, "住宿标准", top_k=10)
+        results = retrieve(
+            self.conn, self.embedder, "住宿标准", top_k=10, principal_tags=("public",)
+        )
         contents = " ".join(item.content for item in results)
         self.assertIn("八百", contents)
         self.assertNotIn("六百", contents)
+
+    # ---------- ACL ----------
+
+    def test_public_principal_cannot_see_hr_document(self):
+        results = retrieve(
+            self.conn, self.embedder, "年假没休完怎么结转", top_k=5,
+            principal_tags=("public",),
+        )
+        self.assertNotIn("hr.md", self._names(results))
+
+    def test_hr_principal_sees_hr_document(self):
+        results = retrieve(
+            self.conn, self.embedder, "年假没休完怎么结转", top_k=5,
+            principal_tags=("public", "hr"),
+        )
+        self.assertIn("hr.md", self._names(results))
+
+    def test_returns_acl_tags_for_diagnostics(self):
+        results = retrieve(
+            self.conn, self.embedder, "年假", top_k=5, principal_tags=("hr",)
+        )
+        hr_items = [item for item in results if Path(item.source_path).name == "hr.md"]
+        self.assertTrue(hr_items)
+        self.assertEqual(tuple(hr_items[0].acl_tags), ("hr",))
+
+    def test_default_principal_is_public_only(self):
+        # 不传身份时只给 public：不能白拿 hr 的权限
+        results = retrieve(self.conn, self.embedder, "年假没休完怎么结转", top_k=5)
+        self.assertNotIn("hr.md", self._names(results))
+
+    def test_empty_principal_sees_nothing(self):
+        results = retrieve(
+            self.conn, self.embedder, "年假", top_k=5, principal_tags=()
+        )
+        self.assertEqual(results, [])
+
+    def test_document_without_acl_is_invisible_to_everyone(self):
+        # fail-closed：空 acl_tags 不是「公开」，而是「封存」
+        self._ingest("sealed.md", "# 封存文档\n\n这段内容谁都不该看到。\n", acl=())
+        for principal in [("public",), ("hr",), ("public", "hr", "finance")]:
+            with self.subTest(principal=principal):
+                results = retrieve(
+                    self.conn, self.embedder, "封存文档", top_k=10,
+                    principal_tags=principal,
+                )
+                self.assertNotIn("sealed.md", self._names(results))
+
+    def test_acl_filter_happens_before_limit(self):
+        """过滤必须先于 LIMIT。
+
+        构造：hr.md 对「年假」最相关，但它属于 hr；public 文档有 3 条。
+        如果先 LIMIT 3 再过滤，public 身份会拿到「hr + 2 条 public」→ 过滤后只剩 2 条。
+        正确行为是 SQL 先过滤再取 3 条，所以 public 身份应拿到 3 条 public 文档。
+        """
+        for index in range(3):
+            self._ingest(
+                f"public-{index}.md",
+                f"# 公开规定 {index}\n\n年假相关的一般性说明第 {index} 条。\n",
+                acl=("public",),
+            )
+        results = retrieve(
+            self.conn, self.embedder, "年假", top_k=3, principal_tags=("public",)
+        )
+        self.assertEqual(len(results), 3, "过滤若在 LIMIT 之后，这里会少于 3 条")
+        self.assertNotIn("hr.md", self._names(results))
 
 
 if __name__ == "__main__":
