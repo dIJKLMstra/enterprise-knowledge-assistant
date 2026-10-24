@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import unittest
 
-from app.embedding import EmbeddingError, FakeEmbedder, build_embedder
+from app.embedding import FAKE_DIM, EmbeddingError, FakeEmbedder, build_embedder
 
 
 def cosine(a: list[float], b: list[float]) -> float:
@@ -51,6 +51,21 @@ class BuildEmbedderTest(unittest.TestCase):
     def test_fake_provider(self):
         embedder = build_embedder("fake", dim=64)
         self.assertEqual(embedder.dim, 64)
+
+    def test_zero_dim_is_rejected_not_silently_replaced(self):
+        """`dim or DEFAULT` 会把 0 当成“没传”。0 是非法维度，必须报错。"""
+        for provider in ("fake", "openai"):
+            with self.subTest(provider=provider):
+                with self.assertRaises(ValueError):
+                    build_embedder(provider, dim=0, api_key="k" if provider == "openai" else None)
+
+    def test_negative_dim_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_embedder("fake", dim=-5)
+
+    def test_omitted_dim_falls_back_to_provider_default(self):
+        self.assertEqual(build_embedder("fake").dim, FAKE_DIM)
+        self.assertEqual(build_embedder("openai", api_key="k").dim, 1536)
 
 
 if __name__ == "__main__":

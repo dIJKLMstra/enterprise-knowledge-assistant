@@ -16,9 +16,15 @@ import math
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Protocol
 
 FAKE_DIM = 1536
+
+# 主选型：本地 bge-m3。1024 维、中英文/多语语料强、完全离线，
+# 文档内容不出机器（企业数据的卖点要靠它兑现）。
+DEFAULT_LOCAL_MODEL = "BAAI/bge-m3"
+
 RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
 
@@ -48,6 +54,9 @@ class FakeEmbedder:
         if dim <= 0:
             raise ValueError("dim 必须为正整数")
         self.dim = dim
+        # model 是向量参数签名的一部分：这里只放模型身份，不放维度
+        # （维度由 IngestParams.dim 单独记录，避免同一模型因维度不同被判为新模型）。
+        self.model = "fake-hashing"
         self.name = f"fake-hashing-{dim}"
 
     def _one(self, text: str) -> list[float]:
@@ -182,50 +191,133 @@ class OpenAIEmbedder:
         raise EmbeddingError(f"重试 {self.max_retries} 次后仍失败: {last}")
 
 
-class LocalEmbedder:
-    """sentence-transformers 本地模型（可选依赖）。"""
+def _l2_normalize(vector: list[float]) -> list[float]:
+    """cosine 检索要求单位向量。
 
-    def __init__(self, model: str = "BAAI/bge-small-zh-v1.5", dim: int | None = None) -> None:
+    sentence-transformers 的 normalize_embeddings=True 已经做过一次，这里再算
+    一遍是幂等的：防的是不同 ST 版本的归一化行为差异，以及「库里的向量与
+    查询向量尺度不一致」这种很难查的分数异常。
+    零向量（全空文本）原样返回，不做除零。
+    """
+    norm = math.sqrt(sum(value * value for value in vector))
+    if norm == 0:
+        return vector
+    return [value / norm for value in vector]
+
+
+def _resolve_model_ref(model: str) -> str:
+    """本地优先：HF 缓存里已经有这个 repo 时，直接给本地路径。
+
+    否则 `SentenceTransformer("BAAI/bge-m3")` 每次都会向 huggingface.co
+    探测更新，在国内网络下会静静卡上几分钟才超时。
+    缓存里没有时才退回 repo id，让 ST 自己去下载。
+    """
+    if Path(model).is_dir():
+        return model
+    try:
+        from huggingface_hub import snapshot_download  # type: ignore
+
+        return snapshot_download(model, local_files_only=True)
+    except Exception:  # noqa: BLE001 - 缓存未命中属正常情况
+        return model
+
+
+class LocalEmbedder:
+    """sentence-transformers 本地模型，默认 BAAI/bge-m3。
+
+    模型维度是唯一事实来源：传进来的 dim 只用于校验，不允许静默截断或补零。
+    """
+
+    def __init__(
+        self,
+        model: str = DEFAULT_LOCAL_MODEL,
+        dim: int | None = None,
+        *,
+        batch_size: int = 32,
+        max_seq_length: int | None = None,
+        device: str | None = None,
+    ) -> None:
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
-        except ImportError as exc:  # pragma: no cover - 依赖缺失路径
+        except ImportError as exc:  # pragma: no cover - 取决于本机依赖
             raise EmbeddingError(
                 "未安装 sentence-transformers。执行 "
-                "`.venv/bin/pip install sentence-transformers` 后重试。"
+                "`.venv/bin/pip install -r requirements-local.txt` 后重试。"
             ) from exc
 
-        self._model = SentenceTransformer(model)
-        detected = self._model.get_sentence_embedding_dimension()
-        self.dim = int(dim or detected)
-        if self.dim != detected:
+        try:
+            self._model = SentenceTransformer(_resolve_model_ref(model), device=device)
+        except Exception as exc:  # noqa: BLE001 - 加载失败原因很多，统一给可执行建议
             raise EmbeddingError(
-                f"模型实际维度 {detected} 与 EMBEDDING_DIM={self.dim} 不一致"
+                f"加载本地模型 {model!r} 失败: {exc}\n"
+                "首次使用需要联网下载权重。国内可先设 HF_ENDPOINT=https://hf-mirror.com，"
+                "或把 EMBEDDING_MODEL 指向已下载的本地目录（配合 HF_HUB_OFFLINE=1）。"
+            ) from exc
+
+        detected = self._model.get_sentence_embedding_dimension()
+        if not detected:
+            raise EmbeddingError(f"无法从模型 {model!r} 读取向量维度")
+        self.dim = int(detected)
+        if dim is not None and int(dim) != self.dim:
+            raise EmbeddingError(
+                f"模型 {model} 的向量维度是 {self.dim}，但当前 EMBEDDING_DIM={dim}。"
+                "local provider 的维度由模型决定：删掉 EMBEDDING_DIM 或改成一致的值。"
             )
+
+        if max_seq_length and max_seq_length > 0:
+            self._model.max_seq_length = int(max_seq_length)
+        self.max_seq_length = int(getattr(self._model, "max_seq_length", 0) or 0)
+        self.batch_size = max(1, batch_size)
+        self.model = model
         self.name = f"local:{model}"
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors = self._model.encode(texts, normalize_embeddings=True)
-        return [list(map(float, v)) for v in vectors]
+        if not texts:
+            return []
+        vectors = self._model.encode(
+            texts,
+            batch_size=self.batch_size,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
+        return [_l2_normalize([float(value) for value in vector]) for vector in vectors]
 
 
 def build_embedder(
     provider: str,
     *,
     model: str | None = None,
-    dim: int = FAKE_DIM,
+    dim: int | None = None,
     api_key: str | None = None,
     base_url: str = "https://api.openai.com/v1",
+    batch_size: int = 32,
+    max_seq_length: int | None = None,
+    device: str | None = None,
 ) -> Embedder:
     provider = provider.strip().lower()
+    # 维度校验放在入口统一做：fake / openai / local 三个 provider
+    # 对 dim 的处理各不相同（本地模型还会自己报一次），
+    # 但「0 或负数不是合法维度」这一条对谁都成立。
+    if dim is not None and dim <= 0:
+        raise ValueError(f"dim 必须为正整数，当前 {dim}")
+    # 注意：下面用 `is None` 而不是 `or`。dim=0 是非法输入，
+    # 而 `0 or FAKE_DIM` 会把它静默洗成 1536，反而绕过了校验。
     if provider == "fake":
-        return FakeEmbedder(dim=dim)
+        return FakeEmbedder(dim=FAKE_DIM if dim is None else dim)
     if provider == "openai":
         return OpenAIEmbedder(
             api_key=api_key or "",
             model=model or "text-embedding-3-small",
-            dim=dim,
+            dim=1536 if dim is None else dim,
             base_url=base_url,
         )
     if provider == "local":
-        return LocalEmbedder(model=model or "BAAI/bge-small-zh-v1.5", dim=dim or None)
-    raise ValueError(f"未知的 embedding provider: {provider!r}（可选 fake / openai / local）")
+        return LocalEmbedder(
+            model=model or DEFAULT_LOCAL_MODEL,
+            dim=dim,
+            batch_size=batch_size,
+            max_seq_length=max_seq_length,
+            device=device,
+        )
+    raise ValueError(f"未知的 embedding provider: {provider!r}（可选 local / fake / openai）")

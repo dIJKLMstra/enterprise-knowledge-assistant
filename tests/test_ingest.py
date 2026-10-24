@@ -41,6 +41,53 @@ class ValidateParamsTest(unittest.TestCase):
             validate_params(self._params(dim=0))
 
 
+class SignatureTest(unittest.TestCase):
+    """签名的职责：影响向量的参数变一个，就必须判定为「需要重嵌」。"""
+
+    def _params(self, **overrides) -> IngestParams:
+        base = dict(
+            provider="local",
+            model="BAAI/bge-m3",
+            dim=1024,
+            chunk_size=500,
+            chunk_overlap=80,
+            max_seq_length=1024,
+            chunker_version=2,
+        )
+        base.update(overrides)
+        return IngestParams(**base)
+
+    def test_every_vector_affecting_param_changes_signature(self):
+        baseline = self._params().signature("hash")
+        variations = {
+            "provider": self._params(provider="fake"),
+            "model": self._params(model="other-model"),
+            "dim": self._params(dim=768),
+            "chunk_size": self._params(chunk_size=400, chunk_overlap=60),
+            "chunk_overlap": self._params(chunk_overlap=40),
+            # 截断上限变了，长块的向量会变 —— 不重嵌就会留脏数据
+            "max_seq_length": self._params(max_seq_length=512),
+            "chunker_version": self._params(chunker_version=99),
+        }
+        for name, params in variations.items():
+            with self.subTest(param=name):
+                self.assertNotEqual(baseline, params.signature("hash"))
+
+    def test_identical_params_are_stable(self):
+        self.assertEqual(self._params().signature("h"), self._params().signature("h"))
+
+    def test_content_hash_is_part_of_signature(self):
+        self.assertNotEqual(
+            self._params().signature("a"), self._params().signature("b")
+        )
+
+    def test_max_seq_length_defaults_to_zero_for_length_agnostic_providers(self):
+        params = IngestParams(
+            provider="fake", model="fake-hashing", dim=128, chunk_size=100, chunk_overlap=10
+        )
+        self.assertEqual(params.max_seq_length, 0)
+
+
 class ReadTextTest(unittest.TestCase):
     def test_reads_utf8(self):
         with tempfile.TemporaryDirectory() as tmp:

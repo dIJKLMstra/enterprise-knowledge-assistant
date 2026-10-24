@@ -23,6 +23,7 @@ REQUIRED_DOCUMENT_COLUMNS = {
     "embedding_dim",
     "chunk_size",
     "chunk_overlap",
+    "max_seq_length",
     "chunker_version",
     "updated_at",
 }

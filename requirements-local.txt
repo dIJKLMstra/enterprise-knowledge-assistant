@@ -1,0 +1,19 @@
+# 本地 embedding（bge-m3）所需依赖，不放进主 requirements：
+# 只跑 fake/openai 或只跑单元测试的环境不必下载 torch（数百 MB）。
+#
+#   .venv/bin/pip install -r requirements-local.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+#
+-r requirements.txt
+
+# Intel Mac 上 torch 2.2.2 是最后一个提供 x86_64 wheel 的版本；
+# 再往上只有 arm64，pip 会去尝试源码编译并卡很久。
+torch==2.2.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+torch ; sys_platform != "darwin" or platform_machine != "x86_64"
+
+# torch 2.2.x 按 NumPy 1.x ABI 编译，装 NumPy 2 会报 _ARRAY_API not found。
+numpy<2
+scipy<1.14
+
+# transformers 5.x 与本机的 torch 2.2.2 不兼容（import 期 NameError: nn）。
+transformers==4.44.2
+sentence-transformers==3.3.1

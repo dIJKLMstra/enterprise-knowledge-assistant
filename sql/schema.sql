@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS documents (
     embedding_dim      INTEGER     NOT NULL,
     chunk_size         INTEGER     NOT NULL,
     chunk_overlap      INTEGER     NOT NULL,
+    -- 实际生效的模型输入上限（token）。它决定长块是否被截断，所以同样是向量有效性的前提；
+    -- fake/openai 等与长度无关的 provider 记 0。
+    max_seq_length     INTEGER     NOT NULL DEFAULT 0,
     chunker_version    INTEGER     NOT NULL,
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );

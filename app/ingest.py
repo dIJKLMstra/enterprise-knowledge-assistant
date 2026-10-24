@@ -17,7 +17,7 @@ from pathlib import Path
 from psycopg.rows import dict_row
 
 from .chunking import CHUNKER_VERSION, chunk_text
-from .config import PROJECT_ROOT, Settings
+from .config import PROJECT_ROOT, Settings, default_model_for
 from .db import format_vector
 from .embedding import EmbeddingError, build_embedder
 
@@ -32,6 +32,7 @@ STALENESS_COLUMNS = (
     "embedding_dim",
     "chunk_size",
     "chunk_overlap",
+    "max_seq_length",
     "chunker_version",
 )
 
@@ -53,6 +54,9 @@ class IngestParams:
     dim: int
     chunk_size: int
     chunk_overlap: int
+    # 实际生效的模型输入上限（token）。fake/openai 等与长度无关的 provider 用 0。
+    # 它决定长块会不会被截断，所以必须进签名：否则调小上限后旧向量会被误判为有效。
+    max_seq_length: int = 0
     chunker_version: int = CHUNKER_VERSION
 
     def signature(self, content_hash: str) -> tuple:
@@ -63,6 +67,7 @@ class IngestParams:
             self.dim,
             self.chunk_size,
             self.chunk_overlap,
+            self.max_seq_length,
             self.chunker_version,
         )
 
@@ -70,6 +75,10 @@ class IngestParams:
 def validate_params(params: IngestParams) -> None:
     if params.dim <= 0:
         raise ValueError(f"embedding 维度必须为正整数，当前 {params.dim}")
+    if params.max_seq_length < 0:
+        raise ValueError(
+            f"max_seq_length 必须 >= 0（0 表示不适用），当前 {params.max_seq_length}"
+        )
     if params.chunk_size <= 0:
         raise ValueError(f"chunk_size 必须为正整数，当前 {params.chunk_size}")
     if not 0 <= params.chunk_overlap < params.chunk_size:
@@ -181,6 +190,7 @@ def ingest_file(
             params.dim,
             params.chunk_size,
             params.chunk_overlap,
+            params.max_seq_length,
             params.chunker_version,
         )
 
@@ -192,7 +202,9 @@ def ingest_file(
                     "仅派生参数变化: "
                     f"{existing['embedding_provider']}/{existing['embedding_model']} "
                     f"dim={existing['embedding_dim']} size={existing['chunk_size']} "
-                    f"overlap={existing['chunk_overlap']} chunker=v{existing['chunker_version']}"
+                    f"overlap={existing['chunk_overlap']} "
+                    f"max_seq={existing['max_seq_length']} "
+                    f"chunker=v{existing['chunker_version']}"
                 )
             else:
                 reason = "文件内容变化"
@@ -201,8 +213,8 @@ def ingest_file(
                 UPDATE documents
                 SET content_hash = %s, title = %s, byte_size = %s,
                     embedding_provider = %s, embedding_model = %s, embedding_dim = %s,
-                    chunk_size = %s, chunk_overlap = %s, chunker_version = %s,
-                    updated_at = now()
+                    chunk_size = %s, chunk_overlap = %s, max_seq_length = %s,
+                    chunker_version = %s, updated_at = now()
                 WHERE id = %s
                 """,
                 (*meta, doc_id),
@@ -214,9 +226,9 @@ def ingest_file(
                 INSERT INTO documents (
                     source_path, content_hash, title, byte_size,
                     embedding_provider, embedding_model, embedding_dim,
-                    chunk_size, chunk_overlap, chunker_version
+                    chunk_size, chunk_overlap, max_seq_length, chunker_version
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (rel, *meta),
@@ -255,9 +267,13 @@ def delete_documents(conn, paths: list[str]) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="导入文档到 pgvector")
     parser.add_argument("paths", nargs="*", default=["data/samples"], help="文件或目录（默认 data/samples）")
-    parser.add_argument("--provider", help="fake / openai / local，覆盖 EMBEDDING_PROVIDER")
+    parser.add_argument("--provider", help="local / fake / openai，覆盖 EMBEDDING_PROVIDER")
     parser.add_argument("--model", help="embedding 模型名，覆盖 EMBEDDING_MODEL")
-    parser.add_argument("--dim", type=int, help="向量维度，覆盖 EMBEDDING_DIM（local 忽略）")
+    parser.add_argument(
+        "--dim",
+        type=int,
+        help="向量维度，覆盖 EMBEDDING_DIM（local 下仅用于校验模型维度）",
+    )
     parser.add_argument("--chunk-size", type=int, help="每块字符数，覆盖 CHUNK_SIZE")
     parser.add_argument("--chunk-overlap", type=int, help="块间重叠字符数，覆盖 CHUNK_OVERLAP")
     parser.add_argument("--force", action="store_true", help="内容未变化也重新切分入库")
@@ -286,14 +302,16 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(f"配置无效: {exc}")
 
     provider = (args.provider or settings.embedding_provider).strip()
-    is_local = provider.lower() == "local"
-    # local 的模型名与维度都由 build_embedder 的默认值决定，不能沿用 openai 的配置
-    if is_local:
+    # 模型与维度统一从配置推导：local 的默认模型已是 bge-m3，
+    # 维度留 None 表示「由模型决定」，不再为 local 单开一条分支。
+    # 命令行换 provider 时，模型默认值必须跟着换，否则签名会凭空变化。
+    if args.model:
         model = args.model
-        dim = args.dim
+    elif provider.lower() == settings.embedding_provider:
+        model = settings.embedding_model
     else:
-        model = args.model or settings.embedding_model
-        dim = args.dim if args.dim is not None else settings.embedding_dim
+        model = default_model_for(provider)
+    dim = args.dim if args.dim is not None else settings.embedding_dim
     chunk_size = args.chunk_size if args.chunk_size is not None else settings.chunk_size
     chunk_overlap = (
         args.chunk_overlap if args.chunk_overlap is not None else settings.chunk_overlap
@@ -306,16 +324,24 @@ def main(argv: list[str] | None = None) -> int:
             dim=dim,
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
+            batch_size=settings.embedding_batch_size,
+            max_seq_length=settings.embedding_max_seq_length,
+            device=settings.embedding_device,
         )
     except Exception as exc:  # noqa: BLE001 - CLI 边界统一转成可读错误
         return _fail(f"初始化 embedding 失败: {exc}")
 
     params = IngestParams(
         provider=provider,
-        model=model or embedder.name.split(":", 1)[-1],
+        # 以 embedder 实际加载的模型名为准：参数签名必须反映「真正用了什么」，
+        # 否则默认值和命令行写法差异会造成无谓的整体重嵌。
+        model=getattr(embedder, "model", None) or embedder.name.split(":", 1)[-1],
         dim=embedder.dim,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
+        # 记录落在生产路径上的那个上限，而不是配置里写的值：
+        # FakeEmbedder / OpenAIEmbedder 没有这个属性，记 0（与长度无关）。
+        max_seq_length=int(getattr(embedder, "max_seq_length", 0) or 0),
     )
     try:
         validate_params(params)
@@ -348,7 +374,11 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     print(f"embedding: {embedder.name} (dim={embedder.dim})")
-    print(f"切分: size={params.chunk_size} overlap={params.chunk_overlap} (chunker v{CHUNKER_VERSION})")
+    print(
+        f"切分: size={params.chunk_size} overlap={params.chunk_overlap} "
+        f"(chunker v{CHUNKER_VERSION})"
+        + (f" | max_seq={params.max_seq_length}" if params.max_seq_length else "")
+    )
     print(f"文件: {len(files)} 个，来自 {', '.join(str(t) for t in targets)}")
 
     if args.dry_run:

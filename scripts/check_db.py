@@ -20,7 +20,7 @@ with psycopg.connect(url) as conn:
 
     for row in conn.execute(
         "SELECT source_path, embedding_provider, embedding_model, embedding_dim, "
-        "chunk_size, chunk_overlap FROM documents ORDER BY id"
+        "chunk_size, chunk_overlap, max_seq_length FROM documents ORDER BY id"
     ).fetchall():
         print("  ", row)
 
