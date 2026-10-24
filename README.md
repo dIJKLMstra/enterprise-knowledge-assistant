@@ -15,8 +15,9 @@ app/
   chunking.py   文本切分（字符数 + 句子边界 + 重叠 + 硬切兜底）
   embedding.py  embedding provider（local=bge-m3 / fake / openai）
   db.py         连接、schema 管理、维度守卫
-  ingest.py     导入 CLI
-  retrieve.py   向量检索（ACL 过滤的落点）
+  acl.py        ACL 解析与可见性判定（fail-closed）
+  ingest.py     导入 CLI（含 frontmatter ACL）
+  retrieve.py   向量检索（SQL 层 ACL 过滤，先于 LIMIT）
   generate.py   带引用生成 + 引用校验 + 抽取式兜底
   ask.py        端到端问答 CLI
 sql/schema.sql  documents / chunks（含向量与切分参数）
@@ -42,6 +43,11 @@ embedding_dim / chunk_size / chunk_overlap / max_seq_length / chunker_version`�
 
 `documents.chunker_version` 记录切分算法版本。算法行为改动时递增 `CHUNKER_VERSION`，
 已入库文档会自动重切，不会出现「库里还是旧块边界」的情况。
+
+`documents.acl_tags` 是可见组标签（`TEXT[]`）。**它刻意不在向量签名里** ——
+权限变了向量没变，重嵌是纯浪费。这与 `max_seq_length` 正好相反，判断标准只有一条：
+它会不会改变 embedding 的输入。`ingest` 因此多了一个 `acl` 状态，表示
+「只更新了权限，没重建 chunk」。
 
 ## 前置条件
 
@@ -80,12 +86,25 @@ HF_ENDPOINT=https://hf-mirror.com \
 
 # 9. 一条 query 端到端：检索 → 带引用回答
 .venv/bin/python -m app.ask "员工年假怎么计算"
+
+# 10. 按身份查询（样例文档分属 hr / finance / public）
+.venv/bin/python -m app.ask "员工年假怎么计算" --groups public,hr
 ```
 
 导入自己的文档：
 
 ```bash
 .venv/bin/python -m app.ingest path/to/docs
+.venv/bin/python -m app.ingest path/to/docs --acl public,hr   # 指定可见组
+```
+
+文档头部可写 frontmatter 声明权限，优先级高于 `--acl`：
+
+```markdown
+---
+acl: hr
+---
+# 员工休假与考勤制度
 ```
 
 目前只支持 `.md` / `.markdown` / `.txt`（UTF-8，允许 BOM）。非 UTF-8 文件会直接
@@ -323,11 +342,96 @@ $ .venv/bin/python -m app.ask "公司股票期权的行权价格和归属期怎�
 
 ### 组件分层
 
-- `app/retrieve.py`：只做「query → 向量 → top-k」；`_ACL_CLAUSE` 是 W3 的权限过滤点，
-  目前等价 `TRUE`（所有 chunk 对所有人可见）。
+- `app/acl.py`：标签解析与可见性判定，三处共用的唯一定义。
+- `app/retrieve.py`：只做「query → 向量 → top-k」，ACL 过滤在 SQL 的 WHERE 里。
 - `app/generate.py`：prompt 约束 + 引用解析 + 拒答判定，不关心向量怎么来。
 - `app/ask.py`：把两者接起来的 CLI；`retrieve_and_answer()` 已经是同步的可复用入口
   （FastAPI 的普通 `def` 端点会把它放在线程池里跑，不要写成 async）。
+
+## 权限过滤
+
+权限是**检索的前置条件**，不是生成之后的清洗。ACL 过滤写在 SQL 的 `WHERE` 里，
+先于 `LIMIT` —— 否则 top-k 名额会被无权限文档占掉，用户拿到的是
+「全库最优结果里他碰巧有权看的残渣」，而不是「他能看到的最优结果」。
+
+### 给文档打标签
+
+文件头部 frontmatter 的 `acl:` 优先，没有则用 `--acl`，两者都没有时默认 `public`：
+
+```markdown
+---
+acl: hr
+---
+# 员工休假与考勤制度
+```
+
+```bash
+.venv/bin/python -m app.ingest data/samples                    # 无 frontmatter 的按 public
+.venv/bin/python -m app.ingest docs/ --acl public,legal        # 整批给默认标签
+.venv/bin/python -m app.ingest secret/ --acl ""                # 空串 = 封存，谁都看不到
+```
+
+frontmatter 会在切分前被剥离，不会进入 chunk，也就不会污染向量和引用上下文。
+
+### 按身份查询
+
+```bash
+# 只说 public：看不到 hr / finance 的文档
+.venv/bin/python -m app.ask "年假有多少天" --groups public
+
+# 员工同时属于多个组
+.venv/bin/python -m app.ask "年假有多少天" --groups public,hr
+
+# 空身份：什么都看不到
+.venv/bin/python -m app.ask "年假" --groups ""
+```
+
+不传 `--groups` 时**只有 public**。调用方没声明身份，就不该白拿别人的权限。
+
+### fail-closed 的实际表现
+
+样例文档分别标成 `hr` / `finance` / `public`，同一个问题在不同身份下结果不同：
+
+```
+$ .venv/bin/python -m app.ask "员工年假有多少天" --extractive --groups public
+检索命中 2 块:            ← top_k=5，但只返回有权限的 2 条
+  [1] it-security.md#1   score=0.4643
+  [2] it-security.md#0   score=0.4632
+
+$ .venv/bin/python -m app.ask "员工年假有多少天" --extractive --groups public,hr
+检索命中 5 块:
+  [1] hr-leave-policy.md#0  score=0.7313   ← 有权限后立刻命中真正相关的文档
+  [2] hr-leave-policy.md#1  score=0.6431
+  ...
+```
+
+`top_k` 是上限不是配额：返回 2 条而不是 5 条，说明过滤确实发生在 SQL 里。
+
+### 空 ACL 等于封存，不是公开
+
+把某文档的 `acl_tags` 清空后，**持有它原组标签的身份也看不到**：
+
+```
+$ .venv/bin/python -c "UPDATE documents SET acl_tags='{}' WHERE ..."
+$ .venv/bin/python -m app.ask "出差住宿报销标准" --groups public,finance
+检索命中 2 块:            ← expense 文档已消失，只剩 it-security
+```
+
+这是刻意的：默认放行会让「漏配权限」等于「全公开」；默认拒绝只会让它等于「看不见」。
+前者是事故，后者是能被发现的故障。
+
+### 权限变更不触发重嵌
+
+```
+$ .venv/bin/python -m app.ingest data/samples
+  data/samples/expense-policy.md   2 chunks  acl  仅权限变化: [] -> ['finance']
+  data/samples/hr-leave-policy.md  3 chunks  skipped  内容与向量参数均未变化
+
+完成: acl 1, skipped 2 | 数据库现有 documents=3 chunks=7
+```
+
+耗时 6.6 秒，几乎全是模型加载；对比 `--reset` 的 29 秒，说明没有重建向量。
+`acl` 是一个独立状态，不会和 `updated` 混淆。
 
 ## 常用开关
 
@@ -361,8 +465,9 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 ## 已知限制
 
 - 导入是单进程同步的，大目录会慢；bge-m3 在 CPU 上是分钟级
-- **没有 ACL / 权限字段**：`retrieve.py` 里的 `_ACL_CLAUSE` 是 W3 guardrail 的落点，
-  当前等价 `TRUE`，即所有命中的块都对所有调用方可见
+- ACL 是文档级标签，没有组继承、没有用户-组映射表；身份由调用方传入（CLI 的 `--groups`）
+- 检索层 ACL 已就位，但 **API 层还没有认证**：`/ask` 尚未接入，接入时必须从
+  已验证的身份推导 `--groups`，不能让客户端自己声明
 - 没有增量监听，只能手动重跑
 - PDF/DOCX 未支持
 - 生成模型的引用标注依赖 prompt 约束 + 后置校验，不是形式化保证
