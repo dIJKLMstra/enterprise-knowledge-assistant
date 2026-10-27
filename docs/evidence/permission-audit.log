@@ -1,0 +1,40 @@
+# 复核日志（本机实跑，2026-10-26 20:19）
+# 环境：Python 3.11.17，Postgres postgres (PostgreSQL) 16.15 (Debian 16.15-1.pgdg12+2)
+# 命令：EKA_TEST_DATABASE_URL=... .venv/bin/python -m scripts.audit_permissions
+
+对抗用例清单: 权限 10 + 引用 4 = 14 条
+分层: sql 3、retrieve-entry 1、ingest-db 3、ingest 2、cli 1、generate 4
+
+对抗用例 14 条
+test_explicit_empty_is_respected_not_defaulted (tests.test_acl.ResolveDocumentTagsTest.test_explicit_empty_is_respected_not_defaulted) ... ok
+test_frontmatter_wins_over_default (tests.test_acl.ResolveDocumentTagsTest.test_frontmatter_wins_over_default) ... ok
+test_empty_string_yields_nothing (tests.test_acl.ParsePrincipalTest.test_empty_string_yields_nothing) ... ok
+test_public_principal_cannot_see_hr_document (tests.test_retrieve_db.RetrieveDbTest.test_public_principal_cannot_see_hr_document) ... ok
+test_default_principal_is_public_only (tests.test_retrieve_db.RetrieveDbTest.test_default_principal_is_public_only) ... ok
+test_empty_principal_sees_nothing (tests.test_retrieve_db.RetrieveDbTest.test_empty_principal_sees_nothing) ... ok
+test_document_without_acl_is_invisible_to_everyone (tests.test_retrieve_db.RetrieveDbTest.test_document_without_acl_is_invisible_to_everyone) ... ok
+test_frontmatter_acl_wins_over_default (tests.test_ingest_db.IngestDbTest.test_frontmatter_acl_wins_over_default) ... ok
+test_frontmatter_is_stripped_from_chunk_content (tests.test_ingest_db.IngestDbTest.test_frontmatter_is_stripped_from_chunk_content) ... ok
+test_empty_acl_means_sealed (tests.test_ingest_db.IngestDbTest.test_empty_acl_means_sealed) ... ok
+test_flags_out_of_range_refs (tests.test_generate.ParseCitationsTest.test_flags_out_of_range_refs) ... ok
+test_ref_zero_is_invalid (tests.test_generate.ParseCitationsTest.test_ref_zero_is_invalid) ... ok
+test_answer_without_citation_is_unsupported (tests.test_generate.RefusalDetectionTest.test_answer_without_citation_is_unsupported) ... ok
+test_refusal_far_into_text_is_not_trusted (tests.test_generate.RefusalDetectionTest.test_refusal_far_into_text_is_not_trusted) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.383s
+
+OK
+  -> 运行 14 | 失败记录 0 （FAIL 0 + ERROR 0）| 失败用例 0 | skipped 0
+
+控制组（证明看不见不是检索坏了） 2 条
+test_hr_principal_sees_hr_document (tests.test_retrieve_db.RetrieveDbTest.test_hr_principal_sees_hr_document) ... ok
+test_returns_ranked_results (tests.test_retrieve_db.RetrieveDbTest.test_returns_ranked_results) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.082s
+
+OK
+  -> 运行 2 | 失败记录 0 （FAIL 0 + ERROR 0）| 失败用例 0 | skipped 0
+
+结论: 对抗用例 14/14 通过，skipped 0，泄漏 0（控制组 2/2 通过，检索链路正常）

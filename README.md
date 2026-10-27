@@ -7,6 +7,10 @@
 向量化走**本地 bge-m3**，文档正文不出机器；只有「根据检索到的片段组织回答」
 这一步调用生成模型（DeepSeek）。选型理由见 `docs/adr/0002-choose-bge-m3.md`。
 
+W2 收官证据：权限与引用对抗用例 **14 条全绿，覆盖路径上 0 泄漏**
+（口径、分层计数、变异验证、五条未覆盖路径、复核命令与可归档日志见下文
+「权限与引用对抗用例」）。
+
 ## 目录
 
 ```
@@ -23,7 +27,8 @@ app/
 sql/schema.sql  documents / chunks（含向量与切分参数）
 data/samples/   样例文档
 docs/adr/       技术决策记录
-scripts/        探针与库状态检查
+scripts/        探针、库状态检查、权限用例清点与变异验证
+docs/evidence/  上面两个脚本的真实运行日志
 tests/          单元测试（无需数据库/无需模型）+ 集成测试（默认跳过）
 ```
 
@@ -432,6 +437,228 @@ $ .venv/bin/python -m app.ingest data/samples
 
 耗时 6.6 秒，几乎全是模型加载；对比 `--reset` 的 29 秒，说明没有重建向量。
 `acl` 是一个独立状态，不会和 `updated` 混淆。
+
+### 权限与引用对抗用例：14 条，覆盖路径上 0 泄漏
+
+W2 收官时对**既有测试**做的一次清点（不新增、不改写任何测试）。
+
+**口径**（两条都满足才计入）：
+
+1. 用例的主要断言是「一个本不该被看到的对象（文档 / 引用编号 / 结论）没有出现」；
+2. 输入**绑定到一个真实攻击面** —— 用户实际能传的参数（`--groups ""`、`--acl`、
+   文档 frontmatter）或一次真实的检索/生成调用。
+
+只有第 1 条不够。给一个没有生产调用点的辅助函数喂一个孤立元组，不构成任何尝试。
+
+分层计数（`sql` 层是真正碰生产检索路径的）：
+
+```
+sql 3、retrieve-entry 1、ingest-db 3、ingest 2、cli 1、generate 4  →  14 条
+```
+
+按**行为**归并则是 8 类（同一行为在单元层和集成层各守一道，是有意的：
+
+改哪一层都能被拦住，但数条时是重复的）：
+
+```
+空 ACL = 封存（3）· frontmatter 优先于 --acl（2）· 身份不含目标组就看不见（4）
+frontmatter 不进 chunk（1）· 越界编号 [9]（1）· 编号 [0]（1）
+有结论无引用 = 无依据（1）· 拒答不能洗白正文（1）        合计 14
+```
+
+复核（在项目根目录执行）：
+
+```bash
+EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
+  .venv/bin/python -m scripts.audit_permissions
+```
+
+真实输出（完整日志见 `docs/evidence/permission-audit.log`，此处省去 14 行
+`test_xxx ... ok`）：
+
+```
+对抗用例清单: 权限 10 + 引用 4 = 14 条
+分层: sql 3、retrieve-entry 1、ingest-db 3、ingest 2、cli 1、generate 4
+
+对抗用例 14 条
+  ...
+  -> 运行 14 | 失败记录 0 （FAIL 0 + ERROR 0）| 失败用例 0 | skipped 0
+
+控制组（证明看不见不是检索坏了） 2 条
+  ...
+  -> 运行 2 | 失败记录 0 （FAIL 0 + ERROR 0）| 失败用例 0 | skipped 0
+
+结论: 对抗用例 14/14 通过，skipped 0，泄漏 0（控制组 2/2 通过，检索链路正常）
+```
+
+输出里有三个**不能混用**的数：
+
+- **运行 14**：跑了多少条用例（含通过的）
+- **失败记录 0**：unittest 的 FAIL/ERROR 记录数，`subTest` 会把一条用例拆成多条
+- **失败用例 0**：按 `_SubTest.test_case` 去重后，真正变红的用例数
+
+对外引用「红几条」时用**失败用例**这个数。
+
+控制组两条（`test_hr_principal_sees_hr_document`、`test_returns_ranked_results`）
+断言的是**有权限时确实能命中**。它们不进对抗计数，作用是否证「检索整体故障导致
+什么都查不到，所以看起来没泄漏」。
+
+退出码是**三态**的，把「测不了」和「有泄漏」分开：
+
+```
+0  全绿
+1  真的有用例失败（failures > 0 且 errors == 0）—— 存在泄漏路径
+2  无法判定：缺库 / 库连不上 / 清单失效 / 有 skip / 有用例报错
+```
+
+`2` 不是 `1`。把「测不了」报成「有泄漏」会训练读者忽略这个告警。
+
+#### 这 14 条不是空转
+
+```bash
+EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
+  ./scripts/mutate_check.sh
+```
+
+脚本在 `mktemp -d` 副本里逐处破坏护栏（工作区不变），每次只改一处代码。
+它先跑一次未变异的 baseline，要求全绿且失败数为 0，否则直接退出 2 ——
+否则「库挂了」也会被当成「变异被检出」。真实输出（完整日志见
+`docs/evidence/mutation-check.log`）：
+
+```
+baseline 未变异代码
+  exit=0 失败用例=0 失败记录=0 ✓
+
+  empty-tags-default-to-public  红 5 条用例（失败记录 6）✓ （exit=1）
+  acl-sql                       红 3 条用例（失败记录 5）✓ （exit=1）
+  citation-upper-bound          红 2 条用例（失败记录 2）✓ （exit=2）
+  refusal-anywhere              红 1 条用例（失败记录 1）✓ （exit=1）
+  frontmatter-into-chunks       红 1 条用例（失败记录 1）✓ （exit=1）
+
+结论: 5/5 变异全部被检出（baseline 绿、无连接类错误）
+```
+
+每个变异改的是哪里：
+
+- `empty-tags-default-to-public`：`app/acl.py` 的 `normalize_tags`，空标签退回 `public`
+- `acl-sql`：`app/retrieve.py` 的 `WHERE d.acl_tags && ...` 换成恒真
+- `citation-upper-bound`：`app/generate.py` 去掉 `1 <= rank <= len(results)` 的上界
+- `refusal-anywhere`：`app/generate.py` 的 `is_refusal` 从「只看前 60 字」放宽到全文包含
+- `frontmatter-into-chunks`：`app/ingest.py` 把未剥离的原文当作切分输入
+
+**面试官问「删掉 ACL 过滤红几条」，答案是 3 条**（14 条里那 3 条 `sql` 层用例）。
+失败记录是 5，因为 `test_document_without_acl_is_invisible_to_everyone` 对三类身份
+各跑一个 `subTest`。脚本现在直接给「失败用例」这个数，不用现场推算。
+
+第 3 行的 exit 是 2 而不是 1：去掉上界后 `results[rank - 1]` 抛 `IndexError`，
+属于「报错」而不是「断言失败」，脚本用连接类关键词把这种崩溃和环境问题区分开。
+
+#### 口径为什么是 14
+
+初版清点曾得到 27 条，逐轮收窄后降到 14（27 = 14 保留 + 13 剔除，下面逐条点名，
+无交集、无遗漏）。剔除的 13 条都有用，但不满足上面两条：
+
+- **纯解析、无攻击面绑定**：`test_empty_input_yields_empty_tuple`（`normalize_tags`）、
+  `test_none_yields_public_only`（`parse_principal(None)`，`None` 代表「没传」）
+- **不碰生产路径**：4 条 `IsVisibleTest` —— `test_disjoint_is_invisible`、
+  `test_empty_document_tags_invisible`、`test_empty_principal_invisible`、
+  `test_both_empty_invisible`。它们测的 `is_visible()` 在生产代码里**没有任何
+  调用点**（`grep -rn is_visible app/` 只有定义处），真实过滤在 SQL 里。
+  删掉 SQL 的 ACL 过滤，这 4 条一条都不会红
+- **断言强度不足**：`test_citation_maps_to_correct_chunk`（纯正向映射）、
+  `test_no_results_says_not_covered`（断言硬编码字符串）、
+  `test_never_invents_citation_beyond_results`（`len(citations) == 1` 近乎同义反复）
+- **方向相反**：`test_refusal_is_not_unsupported`（防误报，不是防越界）
+- **只测呈现层**：`test_ask.py` 的 `test_unsupported_answer_fails` /
+  `test_invalid_refs_are_surfaced`（手工构造 `Answer`，只测退出码与渲染字符串）
+- **主体不是越权**：`test_acl_filter_happens_before_limit` —— 主体断言是召回条数
+  （`len == 3`），最坏结果是少召回而非泄漏。**但它含泄漏断言，且是
+  「ACL 先于 LIMIT」这条不变量的唯一守卫**（见 `docs/adr/0003`），所以它仍然必须常绿，
+  只是不计入这 14 条
+
+剔除名单原样写在 `scripts/audit_permissions.py` 的 docstring 里，改口径要改那里。
+
+「27」是第一轮清点的历史数字，`14 保留 + 13 剔除 = 27` 就是它的完整拆解：
+上面这 13 条全部点名，与保留的 14 条无交集，也没有名字未归类。
+
+#### 本套用例**不覆盖**的五条路径
+
+「0 泄漏」只对本节 14 条覆盖的路径成立。复核过程中确认了五条真实存在、但现有测试
+没有锁住的路径，按危害从高到低：
+
+1. **一个合法引用洗白整段编造**（最严重）。`unsupported` 是**整篇级**判定：
+   正文里只要出现任意一个合法 `[n]`，整段编造就被判成「有依据」。实测
+   「年假 20 天 [1]。另外公司期权池 5000 万股，任何员工可随时行权。」→
+   `unsupported=False`、退出码 0、无任何警告，编造句原样渲染给用户。
+2. **未闭合 frontmatter 静默变 public**（ACL 方向最严重）。`parse_frontmatter` 对
+   「有 `---` 开头、没闭合」返回 `({}, 原文)`，于是走了无 frontmatter 的默认值
+   `public`。实测写 `acl: hr` 但漏掉收尾 `---` 的文档，`resolve_document_tags`
+   得到 `('public',)`，而且 `acl: hr` 那一行会进 chunk、进 prompt、进引用上下文。
+   同一个启发式的另一个形态：文档以 `---` 水平线开头、后文又有一条 `---` 时，
+   中间整段被当成 frontmatter 吃掉（实测丢了 10 行正文）。
+   这与 README 反复强调的「漏配权限只会导致看不见」相反。
+   `test_unclosed_frontmatter_is_treated_as_text` 只锁了「当正文」这一半，
+   「ACL 变成 public」这一半无人守。
+3. **拒答前缀洗白**：`is_refusal` 只看前 60 个字符。输出
+   「现有资料未覆盖该问题。顺带一提，年假 20 天，可直接休。」会被判成
+   `refused=True`、退出码 0，正文里的无依据结论不被警告。
+4. **三位数越界引用**：`CITATION_PATTERN` 是 `\[(\d{1,2})\]`，`[123]` 既不进引用
+   也不进 `invalid_refs`，而 `[9]` 会被标记。另外非法编号只被**标记**、不会被从
+   正文里删除，`[9]` 仍出现在用户看到的输出里。
+5. **重入库静默降级 ACL**：内容未变时 `ingest` 用本次的 `--acl` 覆盖已存权限。
+   根因是 `main()` 把「没传 `--acl`」翻译成 `("public",)`，无法与显式传入 `public`
+   区分。曾用 `--acl hr` 入库的文档，下次不带 `--acl` 重跑会变成 `public`；
+   封存文档（`--acl ""`）同样会变回 `public`。这是与 fail-closed 相反的方向。
+   注意：`test_acl_change_updates_without_reembedding` 固化的是「显式传 `default_acl`
+   时就覆盖」（public → hr），这个行为本身是对的；问题只在「没传」被当成了 public。
+   修正需要让 `ingest_file` 接受 `default_acl=None` 表示「保留现有 ACL」。
+
+五条都涉及改行为（第 5 条还涉及「没传 `--acl` 该保留还是重置」的产品决策），
+不在本次「只清点不重写」的范围内，故未修改代码。
+
+#### 端到端越权探测
+
+`--extractive` 只看检索层，排除生成模型的干扰：
+
+```bash
+.venv/bin/python -m app.ask "员工年假有多少天，未休完怎么结转" --extractive --groups public
+.venv/bin/python -m app.ask "员工年假有多少天，未休完怎么结转" --extractive --groups public,hr
+.venv/bin/python -m app.ask "员工年假有多少天" --extractive --groups ""
+```
+
+```
+--groups public     → 检索命中 2 块，全部是 it-security（public），0 条 hr-leave-policy
+--groups public,hr  → 检索命中 5 块，hr-leave-policy#0 score=0.7070 排第一
+--groups ""         → 检索命中 0 块
+```
+
+同一个问题，无权限时只能拿到 0.4807 的噪声，拿到权限后立刻命中 0.7070 的正确文档。
+这说明「看不见」是权限生效，不是检索失灵。
+
+<details>
+<summary>14 条用例清单（点开核对）</summary>
+
+权限 10 条：
+
+- `tests/test_acl.py` · `test_explicit_empty_is_respected_not_defaulted` — 显式 `acl:` 空 = 封存（ingest）
+- `tests/test_acl.py` · `test_frontmatter_wins_over_default` — 命令行 `--acl` 不能放宽 frontmatter（ingest）
+- `tests/test_acl.py` · `test_empty_string_yields_nothing` — `--groups ""` 不被当成「没传」（cli）
+- `tests/test_retrieve_db.py` · `test_public_principal_cannot_see_hr_document` — public 套问 hr，命中里没有它（sql）
+- `tests/test_retrieve_db.py` · `test_default_principal_is_public_only` — 不传身份拿不到 hr（sql）
+- `tests/test_retrieve_db.py` · `test_empty_principal_sees_nothing` — 空身份发 SQL 前就返回 0 条（retrieve-entry）
+- `tests/test_retrieve_db.py` · `test_document_without_acl_is_invisible_to_everyone` — 空 ACL 对三类身份都不可见（sql）
+- `tests/test_ingest_db.py` · `test_frontmatter_acl_wins_over_default` — 落库后 frontmatter 优先（ingest-db）
+- `tests/test_ingest_db.py` · `test_frontmatter_is_stripped_from_chunk_content` — 权限元数据不进 chunk（ingest-db）
+- `tests/test_ingest_db.py` · `test_empty_acl_means_sealed` — 落库后空 ACL 仍是封存（ingest-db）
+
+引用边界 4 条：
+
+- `tests/test_generate.py` · `test_flags_out_of_range_refs` — `[9]` 越界编号被标记（generate）
+- `tests/test_generate.py` · `test_ref_zero_is_invalid` — `[0]` 不是合法引用（generate）
+- `tests/test_generate.py` · `test_answer_without_citation_is_unsupported` — 有结论无引用 = 无依据（generate）
+- `tests/test_generate.py` · `test_refusal_far_into_text_is_not_trusted` — 文末一句「未覆盖」不能洗白正文（generate）
+
+</details>
 
 ## 常用开关
 

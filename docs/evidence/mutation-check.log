@@ -1,0 +1,15 @@
+# 复核日志（本机实跑，2026-10-26 20:19）
+# 命令：EKA_TEST_DATABASE_URL=... ./scripts/mutate_check.sh
+
+变异验证（每次都在临时副本里进行，工作区不变）
+
+baseline 未变异代码
+  exit=0 失败用例=0 失败记录=0 ✓
+
+  empty-tags-default-to-public  红 5 条用例（失败记录 6）✓ （exit=1）
+  acl-sql  红 3 条用例（失败记录 5）✓ （exit=1）
+  citation-upper-bound  红 2 条用例（失败记录 2）✓ （exit=2）
+  refusal-anywhere  红 1 条用例（失败记录 1）✓ （exit=1）
+  frontmatter-into-chunks  红 1 条用例（失败记录 1）✓ （exit=1）
+
+结论: 5/5 变异全部被检出（baseline 绿、无连接类错误），14 条对抗用例确实在守着对应路径。
