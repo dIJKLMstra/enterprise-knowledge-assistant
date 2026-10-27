@@ -165,9 +165,18 @@ class RetrieveDbTest(unittest.TestCase):
         self.assertEqual(tuple(hr_items[0].acl_tags), ("hr",))
 
     def test_default_principal_is_public_only(self):
-        # 不传身份时只给 public：不能白拿 hr 的权限
-        results = retrieve(self.conn, self.embedder, "年假没休完怎么结转", top_k=5)
+        # 显式传 None 时只给 public：不能白拿 hr 的权限。
+        # （「没传」不再有默认值 —— 会在调用时就 TypeError，见下一条）
+        results = retrieve(
+            self.conn, self.embedder, "年假没休完怎么结转", top_k=5, principal_tags=None
+        )
         self.assertNotIn("hr.md", self._names(results))
+
+    def test_omitting_principal_is_a_type_error(self):
+        # ADR 0004：principal_tags 去掉了默认值。漏传必须是一个立刻可见的 TypeError，
+        # 而不是静默降级成 public-only 让人以为已经鉴过权。
+        with self.assertRaises(TypeError):
+            retrieve(self.conn, self.embedder, "年假", top_k=5)
 
     def test_empty_principal_sees_nothing(self):
         results = retrieve(

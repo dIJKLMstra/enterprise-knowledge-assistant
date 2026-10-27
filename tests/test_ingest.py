@@ -152,3 +152,52 @@ class IterFilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DryRunTest(unittest.TestCase):
+    """dry-run 的退出码与 frontmatter 校验（ADR 0004）。
+
+    dry-run 的作用是「写库前先确认」，所以它必须和真入库走同一套校验，
+    且**有文件失败时返回非 0** —— 否则脚本会把它当成通过。
+    """
+
+    def _run(self, files: dict[str, str]):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        from app.ingest import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in files.items():
+                (Path(tmp) / name).write_text(content, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main([tmp, "--dry-run", "--provider", "fake"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_all_valid_returns_zero(self):
+        code, out, _ = self._run({"a.md": "---\nacl: hr\n---\n# 标题\n正文。"})
+        self.assertEqual(code, 0)
+        self.assertIn("acl=hr", out)
+
+    def test_unclosed_frontmatter_fails_the_run(self):
+        code, out, err = self._run({"broken.md": "---\nacl: hr\n# 没闭合\n正文。"})
+        self.assertEqual(code, 1, "有文件校验失败时 dry-run 必须返回非 0")
+        self.assertIn("没有闭合", out)
+        self.assertIn("1 个文件校验失败", err)
+
+    def test_mixed_batch_reports_both(self):
+        code, out, err = self._run(
+            {
+                "ok.md": "---\nacl: hr\n---\n# 好\n正文。",
+                "bad.md": "---\nacl: hr\n正文。",
+            }
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("acl=hr", out)
+        self.assertIn("1 个文件校验失败", err)
+
+    def test_sealed_document_is_reported(self):
+        code, out, _ = self._run({"s.md": "---\nacl:\n---\n# 封存\n正文。"})
+        self.assertEqual(code, 0)
+        self.assertIn("封存", out)

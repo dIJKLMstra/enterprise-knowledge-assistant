@@ -426,17 +426,32 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         total = 0
+        failed = 0
         for path in files:
             try:
-                text = read_text(path)
+                # dry-run 也要过 frontmatter 校验：它是「写库前先看一遂」的路径，
+                # 没闭合的 frontmatter 必须在这里就报，而不是等到真入库才失败。
+                meta_block, text = parse_frontmatter(read_text(path))
+                acl_tags = resolve_document_tags(meta_block, default_tags=default_acl)
+                chunks = chunk_text(text, size=params.chunk_size, overlap=params.chunk_overlap)
             except ValueError as exc:
                 print(f"  {source_path_for(path):<45} {'-':>3} 失败: {exc}")
+                failed += 1
                 continue
-            chunks = chunk_text(text, size=params.chunk_size, overlap=params.chunk_overlap)
             total += len(chunks)
             sizes = f"{min(map(len, chunks))}-{max(map(len, chunks))}" if chunks else "-"
-            print(f"  {source_path_for(path):<45} {len(chunks):>3} chunks  字符数 {sizes}")
-        print(f"\n[dry-run] 共 {total} chunks，未写入数据库")
+            acl = ",".join(acl_tags) if acl_tags else "（封存）"
+            print(
+                f"  {source_path_for(path):<45} {len(chunks):>3} chunks  "
+                f"字符数 {sizes}  acl={acl}"
+            )
+        summary = f"\n[dry-run] 共 {total} chunks，未写入数据库"
+        if failed:
+            # 有文件过不了校验就返回非 0：dry-run 的作用是「写库前先确认」，
+            # 报错了还返回 0 会让脚本把它当成通过。
+            print(f"{summary}；{failed} 个文件校验失败", file=sys.stderr)
+            return 1
+        print(summary)
         return 0
 
     from . import db

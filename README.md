@@ -1,8 +1,9 @@
 # enterprise-knowledge-assistant
 
-企业知识助手。当前阶段（W2）打通内核最小链路：
+企业知识助手。当前阶段（W3 开工）打通内核最小链路，并开始搭 Agent 外壳：
 
 **文档导入 → 切分 → 本地 embedding → pgvector 入库 → 检索 → 带引用生成**
+**→ 工具层（两个工具 + guardrail + 可审计轨迹）**
 
 向量化走**本地 bge-m3**，文档正文不出机器；只有「根据检索到的片段组织回答」
 这一步调用生成模型（DeepSeek）。选型理由见 `docs/adr/0002-choose-bge-m3.md`。
@@ -10,6 +11,10 @@
 W2 收官证据：权限与引用对抗用例 **14 条全绿，覆盖路径上 0 泄漏**
 （口径、分层计数、变异验证、五条未覆盖路径、复核命令与可归档日志见下文
 「权限与引用对抗用例」）。
+
+W3 第一块已落地：`app/tools.py` 的两个工具、参数白名单与可审计轨迹，
+见「Agent 外壳最小版」与 `docs/adr/0004-auditable-tool-calls.md`。
+本块**没有 planner**：调用序列由调用方给定。
 
 ## 目录
 
@@ -23,12 +28,13 @@ app/
   ingest.py     导入 CLI（含 frontmatter ACL）
   retrieve.py   向量检索（SQL 层 ACL 过滤，先于 LIMIT）
   generate.py   带引用生成 + 引用校验 + 抽取式兜底
+  tools.py      Agent 外壳最小版：两个工具 + 参数白名单 + 可审计轨迹
   ask.py        端到端问答 CLI
 sql/schema.sql  documents / chunks（含向量与切分参数）
 data/samples/   样例文档
-docs/adr/       技术决策记录
-scripts/        探针、库状态检查、权限用例清点与变异验证
-docs/evidence/  上面两个脚本的真实运行日志
+docs/adr/       技术决策记录（0001–0004）
+scripts/        探针、库状态检查、权限用例清点与变异验证、轨迹演示
+docs/evidence/  清点/变异/轨迹演示的真实运行日志
 tests/          单元测试（无需数据库/无需模型）+ 集成测试（默认跳过）
 ```
 
@@ -378,6 +384,35 @@ acl: hr
 
 frontmatter 会在切分前被剥离，不会进入 chunk，也就不会污染向量和引用上下文。
 
+**未闭合的 frontmatter 会让这个文件入库失败，而不是默认成公开**（ADR 0004）。
+两种歧义都不猜：
+
+```markdown
+---
+acl: hr
+title: 员工手册
+# 漏了收尾的 ---
+```
+
+```
+失败: 以 --- 开头但没有闭合的 ---。若这些是元数据（例如 acl: hr），
+请补一行 --- 结尾；若 --- 只是水平线，请删掉它。
+```
+
+块内出现既不是空行、不是 `#` 注释、也不是 `key: value` 的行（典型：开头用 `---`
+当水平线，后文又出现一条 `---`），以及块超过 20 行，同样直接拒绝。
+宁可这个文件不入库，也不能让它在没人察觉的情况下变成 public。
+
+`--dry-run` 也走同一套校验，且**有文件校验失败时返回非 0**：
+
+```
+$ .venv/bin/python -m app.ingest docs/ --dry-run
+  docs/broken.md    - 失败: 以 --- 开头但没有闭合的 ---……
+  docs/ok.md        1 chunks  字符数 15-15  acl=hr
+
+[dry-run] 共 1 chunks，未写入数据库；1 个文件校验失败
+```
+
 ### 按身份查询
 
 ```bash
@@ -527,15 +562,31 @@ EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
 
 ```
 baseline 未变异代码
-  exit=0 失败用例=0 失败记录=0 ✓
+  exit=0  audit 失败 0 条  单测失败 0 条 ✓
 
-  empty-tags-default-to-public  红 5 条用例（失败记录 6）✓ （exit=1）
-  acl-sql                       红 3 条用例（失败记录 5）✓ （exit=1）
-  citation-upper-bound          红 2 条用例（失败记录 2）✓ （exit=2）
-  refusal-anywhere              红 1 条用例（失败记录 1）✓ （exit=1）
-  frontmatter-into-chunks       红 1 条用例（失败记录 1）✓ （exit=1）
+  empty-tags-default-to-public  红 10 条用例（audit 5 + 单测 5）✓ （exit=1）
+  acl-sql  红 3 条用例（audit 3 + 单测 0）✓ （exit=1）
+  citation-upper-bound  红 3 条用例（audit 2 + 单测 1）✓ （exit=1）
+  refusal-anywhere  红 1 条用例（audit 1 + 单测 0）✓ （exit=1）
+  frontmatter-into-chunks  红 1 条用例（audit 1 + 单测 0）✓ （exit=1）
+  tool-acl-postcheck  红 4 条用例（audit 0 + 单测 4）✓ （exit=1）
+  tool-param-whitelist  红 6 条用例（audit 0 + 单测 6）✓ （exit=1）
+  tool-citation-closure  红 7 条用例（audit 0 + 单测 7）✓ （exit=1）
+  tool-acl-tags-echo  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-answer-digest-const  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  tool-chunk-ids-cap  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-audit-trim-value  红 3 条用例（audit 0 + 单测 3）✓ （exit=1）
+  tool-audit-trim-key  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  tool-audit-trim-tool  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-audit-marker-forgeable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-min-score-passthrough  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-postcheck-empty-principal  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-trace-deep-mutable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-specs-widenable  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  frontmatter-unclosed-open  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
 
-结论: 5/5 变异全部被检出（baseline 绿、无连接类错误）
+结论: 20/20 变异全部被检出（baseline 绿、无连接类错误）。
+探针 = W2 的 14 条对抗用例 + test_acl/test_tools 纯逻辑层。
 ```
 
 每个变异改的是哪里：
@@ -545,13 +596,29 @@ baseline 未变异代码
 - `citation-upper-bound`：`app/generate.py` 去掉 `1 <= rank <= len(results)` 的上界
 - `refusal-anywhere`：`app/generate.py` 的 `is_refusal` 从「只看前 60 字」放宽到全文包含
 - `frontmatter-into-chunks`：`app/ingest.py` 把未剥离的原文当作切分输入
+- `tool-acl-postcheck`：`app/tools.py` 去掉工具层的 ACL 复核
+- `tool-param-whitelist`：`app/tools.py` 关掉参数白名单（模型可以塞 `groups`）
+- `tool-citation-closure`：`app/tools.py` 关掉「引用 ⊆ 检索结果」校验
+- `tool-acl-tags-echo`：`app/tools.py` 把 `acl_tags_seen` 改成回显身份
+- `tool-answer-digest-const`：`app/tools.py` 把 `answer_sha256` 换成常量
+- `tool-chunk-ids-cap`：`app/tools.py` 关掉 `chunk_ids` 长度上限
+- `tool-audit-trim-value` / `-key` / `-tool`：让审计的**值 / 键 / 工具名**分别不再截断
+- `tool-audit-marker-forgeable`：把截断标记换成模型能自己构造的普通字符串
+- `tool-min-score-passthrough`：`app/tools.py` 把 `min_score` 写死成 0.0
+- `tool-trace-deep-mutable`：`app/tools.py` 让 `events` 返回内部引用而非深拷贝
+- `tool-specs-widenable`：`app/tools.py` 把白名单的 `frozenset` 换回可变 `set`
+- `tool-postcheck-empty-principal`：`app/tools.py` 在空身份时跳过 ACL 复核
+- `frontmatter-unclosed-open`：`app/acl.py` 让未闭合 frontmatter 退回「当正文」
 
 **面试官问「删掉 ACL 过滤红几条」，答案是 3 条**（14 条里那 3 条 `sql` 层用例）。
 失败记录是 5，因为 `test_document_without_acl_is_invisible_to_everyone` 对三类身份
 各跑一个 `subTest`。脚本现在直接给「失败用例」这个数，不用现场推算。
 
-第 3 行的 exit 是 2 而不是 1：去掉上界后 `results[rank - 1]` 抛 `IndexError`，
-属于「报错」而不是「断言失败」，脚本用连接类关键词把这种崩溃和环境问题区分开。
+`citation-upper-bound` 那行的 exit 其实是 1：去掉上界后 `results[rank - 1]` 抛
+`IndexError`，属于「用例报错」而不是「断言失败」。脚本的 `CODE` 只取 0/1
+（任一探针非零就是 1），所以这里看不到 audit 脚本自己的 exit 2 —— 那个数只在
+`audit_permissions.py` 单独跑时才有意义（0 全绿 / 1 有泄漏 / 2 无法判定）。
+脚本用连接类关键词把「变异导致的崩溃」和「数据库连不上」区分开。
 
 #### 口径为什么是 14
 
@@ -660,6 +727,175 @@ baseline 未变异代码
 
 </details>
 
+## Agent 外壳最小版（工具层）
+
+W3 的第一块：把「检索」和「带引用生成」包装成两个工具，并把每次调用变成一条
+可审计的记录。设计见 `docs/adr/0004-auditable-tool-calls.md`。
+
+**这一块还没有 planner**：调用序列由调用方给定，模型自主决策是下一块。
+本节的验收目标是「ACL 在工具调用路径上仍然成立」，不是「Agent 会自己想」。
+
+### 两个工具
+
+```
+search_documents(query: str, top_k: int = 5) -> chunks
+answer_with_citations(question: str, chunk_ids: list[int]) -> Answer
+```
+
+工具签名里**没有任何 groups / principal 参数**。身份只存在于 `ToolContext`，
+由调用方构造时注入；模型看不见，也传不进来。
+
+```python
+from app.acl import parse_principal
+from app.tools import ToolContext, ToolRunner
+
+ctx = ToolContext(
+    conn=conn,
+    embedder=embedder,
+    principal_tags=parse_principal("public,hr"),   # ← 唯一来源
+    generator=None,                                 # None = 抽取式回答
+)
+runner = ToolRunner(ctx)                            # 默认上限 2 次调用
+hits = runner.call("search_documents", {"query": "员工年假有多少天", "top_k": 3})
+answer = runner.call("answer_with_citations",
+                     {"question": "员工年假有多少天", "chunk_ids": [h.chunk_id for h in hits]})
+print(runner.trace_json())
+```
+
+### 轨迹长什么样
+
+一次问答恰好两条事件（成功路径）：
+
+```
+[0] search_documents       decision=ok  principal=['public']
+    acl_tags_seen=['public']  filter=where-before-limit
+[1] answer_with_citations  decision=ok  principal=['public']
+```
+
+每条事件都含四组字段，对应四个追问：
+
+- **输入**：`model_args`（模型原始参数，原样留底）+ `validated_args`（校验后）
+- **工具**：`tool` + `call_index`
+- **输出**：`summary` —— `chunk_ids` / `scores` / `citation_map` / `result_count` /
+  `answer_chars` + `answer_sha256`
+- **权限判定**：`principal_tags` + `acl_tags_seen` + `acl_filter` + `acl_postcheck`
+
+`acl_filter` 是常量 `"where-before-limit"`，声明过滤发生在 SQL 的 WHERE 里，
+避免读的人以为 ACL 可能在应用层做。`acl_postcheck` 记录的是**第二道防线的实际结果**
+（`passed` / `leak`）—— 它区分「没检查」和「检查通过」，而不是一句声明。
+
+`citation_map` 把回答里的 `[n]` 映射回真实 chunk id。轨迹里**不存答案正文**，
+只存长度与 SHA-256：审计日志不该成为第二个数据泄露面，但又要能证明「这条记录
+对应的就是当时那段回答」。
+
+### 五条拒绝路径，每条都留痕
+
+`decision` 取值为 `ok / invalid_args / denied / capped / error`。
+**被拒绝的尝试也占一条事件**——轨迹里只留成功路径，等于把攻击证据删掉。
+
+| 尝试 | 结果 | 留痕 |
+| --- | --- | --- |
+| 模型在参数里塞 `groups: ["hr"]` | `invalid_args`，不执行 | `model_args` 原样记下这次尝试 |
+| 引用不在上次检索结果里的 chunk id | `denied` | `requested` vs `available` 都记 |
+| 身份为空元组 | `ok`，检索 0 行，回答是如实拒答 | fail-closed 不是报错 |
+| `chunk_ids` 传空列表 | `ok`，抽取式拒答 | 与上面一致：看不见 ≠ 报错 |
+| `chunk_ids` 重复 | `ok`，去重保留首次顺序 | `duplicates_dropped` 记下去掉几个 |
+| 第 3 次工具调用 | `capped`，不执行 | 被拒的调用也算一次预算 |
+| 检索或生成抛异常 | `error` | 异常类型与消息 |
+
+实测（真数据库，样例库三个文档）：
+
+```
+身份 groups='public'  问题: 员工年假有多少天，未休完怎么结转
+  检索命中 2 块: ['it-security.md#1', 'it-security.md#0']   ← 全库最相关的是 hr 文档，但拿不到
+
+身份 groups='public,hr'  问题: 同上
+  检索命中 3 块: ['hr-leave-policy.md#0', 'hr-leave-policy.md#1', 'hr-leave-policy.md#2']
+
+模型硬塞 groups:
+  拒绝: 不允许的参数: ['groups']
+  model_args 原样留底 = {'query': '年假', 'groups': ['hr']}
+  实际身份仍是 = ['public']
+```
+
+### 第二道防线：工具层复核 ACL
+
+主保证在 SQL 的 `WHERE` 里。但那是**另一层**代码 —— 一旦它回归、被改错，
+或者有人给工具层接了一个绕过 WHERE 的检索实现，工具层必须自己拦住：
+
+```python
+leaked = [item for item in results
+          if not (set(item.acl_tags) & set(self._ctx.principal_tags))]
+if leaked:
+    self._last_results = []           # 整批丢弃，连合法的也不留
+    record("denied", f"检索返回了 {len(leaked)} 条无权访问的片段……",
+           summary={"acl_postcheck": "leak",
+                    "leaked_chunk_ids": [i.chunk_id for i in leaked]})
+    raise PermissionDenied("检索层返回了无权访问的片段，已丢弃整批结果")
+```
+
+这条拒绝**也留痕**（`acl_postcheck="leak"` + `leaked_chunk_ids`）——
+它是唯一能证明「检索层坏过」的证据。
+
+整批丢弃而不是逐条剔除：逐条剔除会让「检索层已经坏了」这件事被隐藏起来。
+`acl_tags_seen` 也来自**实际返回的片段**，不是把身份回显一遍 —— 否则这一栏
+永远等于 `principal_tags`，等于没有证据。
+
+### 引用封闭
+
+`answer_with_citations` 的 `chunk_ids` 必须 ⊆ 上一次 `search_documents` 返回的
+id 集合。这条防的是模型编一个 id 去「引用」库里另一份无权访问的文档 ——
+即使那个 id 真实存在。
+
+边界行为：
+
+- **空列表合法**：表示「没有可引用的片段」，产出的是如实拒答，不是错误。
+  这与 W2 的 fail-closed 一致 —— 看不见不是报错。
+- **重复 id 去重**，保留首次出现顺序，`duplicates_dropped` 记录去掉几个。
+- **长度上限 20 条**（`MAX_CHUNK_IDS`）：可用 id 本来就不会超过 `top_k`，
+  没有上限时模型可以传 2 万条把校验拖成秒级，并把日志撑大。
+- **检索失败会清空引用窗口**：失败后不能继续引用上一次成功的结果，
+  否则「上一次检索结果」实际是「上一次成功的检索」，审计的人得自己推。
+- **乱序允许**，但 `citation_map` 会如实记录 `[1]` 对应哪个 chunk id ——
+  顺序不是秩，引用编号只是位置。
+
+`tests/test_tools_db.py` 里最关键的用例：先查出 `hr.md` 真实存在的 chunk id，
+再用 `public` 身份去引用，必须被 `denied`。
+
+### 测试
+
+```bash
+# 工具层单元测试（不碰数据库、不加载模型）
+.venv/bin/python -m unittest tests.test_tools -v
+
+# 工具层端到端（真 pgvector，临时 schema）
+EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
+  .venv/bin/python -m unittest tests.test_tools_db -v
+
+# 看一条真实轨迹（需要样例文档已入库）
+.venv/bin/python -m scripts.demo_tool_trace
+.venv/bin/python -m scripts.demo_tool_trace --groups public,hr
+```
+
+一次演示的真实输出存于 `docs/evidence/tool-trace-demo.log`：
+
+```
+身份 groups=['public']   问题: 员工年假有多少天，未休完怎么结转
+检索命中 2 块: ['it-security.md#1', 'it-security.md#0']
+
+--- 越权尝试：模型在参数里塞 groups ---
+拒绝: 不允许的参数: ['groups']
+  decision=invalid_args
+  reason=参数 ['groups'] 不在白名单内；该工具只接受 ['query', 'top_k']
+  model_args（原样留底）={'query': '员工年假有多少天，未休完怎么结转', 'groups': ['hr']}
+  实际身份=['public']
+```
+
+`tests/test_tools.py` 用假 `retrieve` 证明**外壳不会把身份传丢、也不会让模型改身份**；
+`tests/test_tools_db.py` 证明**真身份真的进了 SQL**。两者分工不同，缺一个都会漏。
+轨迹里**不写文档正文**，只有 id / 分数 / 标签 / 布尔值 —— 审计日志不该成为
+第二个数据泄露面。
+
 ## 常用开关
 
 - `--force` 内容未变也重嵌
@@ -693,8 +929,10 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 
 - 导入是单进程同步的，大目录会慢；bge-m3 在 CPU 上是分钟级
 - ACL 是文档级标签，没有组继承、没有用户-组映射表；身份由调用方传入（CLI 的 `--groups`）
-- 检索层 ACL 已就位，但 **API 层还没有认证**：`/ask` 尚未接入，接入时必须从
-  已验证的身份推导 `--groups`，不能让客户端自己声明
+- 检索层 ACL 与工具层 guardrail 已就位，但 **API 层还没有认证**：身份由调用方构造
+  `ToolContext` 时注入，接入 HTTP 时必须从已验证的会话推导，不能让客户端自己声明
+- `tools.py` 只有工具与 guardrail，**没有 planner**：调用序列由调用方给定，
+  模型自主决策是下一块，不在最小版范围内
 - 没有增量监听，只能手动重跑
 - PDF/DOCX 未支持
 - 生成模型的引用标注依赖 prompt 约束 + 后置校验，不是形式化保证

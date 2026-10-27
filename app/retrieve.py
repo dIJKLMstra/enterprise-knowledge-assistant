@@ -45,7 +45,7 @@ def retrieve(
     *,
     top_k: int = 5,
     min_score: float | None = 0.0,
-    principal_tags: tuple[str, ...] | list[str] | None = None,
+    principal_tags: tuple[str, ...] | list[str] | None,
 ) -> list[RetrievedChunk]:
     """按 cosine 相似度取 top_k，**只返回调用方有权限看到的文档**。
 
@@ -61,8 +61,12 @@ def retrieve(
     否则会先取全库 top-k 再在内存里剔除无权限的，结果是
     「有权限但排名靠后的文档被挤掉」—— 用户看到的不是自己能看到的最优结果。
 
-    `principal_tags` 为 None 时只给 public；显式给空元组则什么都看不到。
-    此时直接返回空，连查询都不发（空身份没有任何命中可言）。
+    `principal_tags` 没有默认值，必须显式传入：默认成 None 会让「忘了传身份」在
+    类型层面看不出来，结果是静默降级成 public-only。显式传 None 仍然允许，
+    语义是「调用方明确表示没有身份」→ 只有 public；要表达「什么都看不到」
+    请传空元组。
+
+    显式空元组直接返回空，连查询都不发（空身份没有任何命中可言）。
     """
     query = query.strip()
     if not query:

@@ -3,10 +3,11 @@
 ## 一图流
 
 用户
-  → Agent loop（plan → tool call → observe → answer）
-      ├─ tool: retrieve_docs（pgvector + ACL 过滤）
-      ├─ tool: summarize（输出再过一遍权限）
-      └─ guardrail: 每次 tool call 前校验用户 ACL
+  → Agent loop（最小版：调用序列由调用方给定，没有 planner）
+      ├─ tool: search_documents（pgvector + WHERE 前置 ACL）
+      ├─ tool: answer_with_citations（引用 ⊆ 上一次检索结果）
+      └─ guardrail: 身份在工具入口绑定并全程透传，模型不能在参数里改
+      └─ 每次尝试（含被拒的）写一条 AuditEvent
 
 ## 三层
 
@@ -41,11 +42,30 @@ question ──► bge-m3 ──► cosine top-k ──────────�
 权限过滤在 W2 已落地（见 `docs/adr/0003-filter-boundaries.md`）：
 `documents.acl_tags` + SQL 层 `&&` 重叠过滤，先于 LIMIT。
 
-### W3–4（未开始）：Agent 外壳 + 认证
+### W3（进行中）：Agent 外壳最小版
 
-- **认证**：`documents.acl_tags` 已有，但 API 层还没有身份来源。
-  `/ask` 接入时必须从已验证的会话推导组，不能让客户端自己声明 `--groups`
-- 检索升级为 tool registry 里的一个 tool
+第一块已落地：工具层（`app/tools.py`），设计见 `docs/adr/0004-auditable-tool-calls.md`。
+
+```
+调用方 ──► ToolRunner ──► search_documents     ──► retrieve()（ACL 在 WHERE）
+                    └──► answer_with_citations ──► generate（引用 ⊆ 检索结果）
+                    │
+                    └──► AuditEvent × N（每尝试一条，含被拒的）
+```
+
+- 两个工具，签名里没有任何 groups/principal 参数；身份只从 `ToolContext` 来
+- 参数白名单：模型塞 `groups` → `invalid_args` 且不执行
+- 引用封闭：`chunk_ids` 必须 ⊆ 上一次检索结果
+- 硬上限 2 次调用；被拒的尝试也占预算
+- 轨迹四组字段：输入 / 工具 / 输出 / 权限判定，JSON 可序列化，append-only
+
+**还没有的**：planner、自主重试、多轮记忆、HTTP 端点。工具序列由调用方给定。
+
+### W3–4（未开始）：认证与 tool registry 扩展
+
+- **认证**：`documents.acl_tags` 与工具层 guardrail 已就位，但 API 层还没有身份来源。
+  `/ask` 接入时必须从已验证的会话推导组，不能让客户端自己声明
+- 工具层扩成 registry（加工具时要同步更新参数白名单，这是有意的摩擦）
 - guardrail 拦在 tool call 之前，而不是生成之后再做权限清洗
 - 需要回答的问题：组继承（部门 → 子部门）、chunk 级权限是否需要冗余 ACL 列以支持索引
 - 当前 ACL 是标签匹配，没有「用户 → 组」的映射表

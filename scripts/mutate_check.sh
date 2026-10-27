@@ -28,21 +28,43 @@ WORK="$(mktemp -d)" || { echo "无法创建临时目录，中止。" >&2; exit 2
 trap 'rm -rf "$WORK"' EXIT
 
 fail=0
+# 变异总数由脚本自身数出来：硬编码会在每次新增变异时漂移（已经漏过一次）。
+TOTAL_MUTATIONS=$(grep -c '^try ' "$0")
 
 # 跑一次 audit，回填 CODE / ERRORS / RECORDS / CASES
 probe() {
-  local dir="$1" out
-  out="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m scripts.audit_permissions 2>&1)"
-  CODE=$?
-  ERRORS="$(printf '%s\n' "$out" | sed -n 's/.*errors=\([0-9][0-9]*\).*/\1/p' | tail -1)"
-  ERRORS="${ERRORS:-0}"
-  RECORDS="$(printf '%s\n' "$out" | sed -n 's/.*失败记录 \([0-9][0-9]*\) .*/\1/p' | tail -1)"
+  local dir="$1"
+  local out_a out_u code_a code_u
+  out_a="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m scripts.audit_permissions 2>&1)"
+  code_a=$?
+  out_u="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m unittest tests.test_acl tests.test_tools 2>&1)"
+  code_u=$?
+
+  local combined
+  combined="$(printf '%s\n%s\n' "$out_a" "$out_u")"
+
+  if [ "$code_a" -ne 0 ] || [ "$code_u" -ne 0 ]; then
+    CODE=1
+  else
+    CODE=0
+  fi
+
+  local audit_cases unit_records
+  audit_cases="$(printf '%s\n' "$out_a" | sed -n 's/.*失败用例 \([0-9][0-9]*\) .*/\1/p' | tail -1)"
+  audit_cases="${audit_cases:-0}"
+  unit_records="$(printf '%s\n' "$out_u" | grep -cE '^(FAIL|ERROR):')"
+  unit_records="${unit_records:-0}"
+
+  RECORDS="$(printf '%s\n' "$out_a" | sed -n 's/.*失败记录 \([0-9][0-9]*\) .*/\1/p' | tail -1)"
   RECORDS="${RECORDS:-0}"
-  CASES="$(printf '%s\n' "$out" | sed -n 's/.*失败用例 \([0-9][0-9]*\) .*/\1/p' | tail -1)"
-  CASES="${CASES:-0}"
-  # 区分「环境连不上库」和「变异导致代码崩溃」：两者都会产生 ERROR，
-  # 但前者说明这次实验无效，后者恰恰是护栏生效的证据。
-  if printf '%s\n' "$out" | grep -qiE 'psycopg|could not connect|connection refused|operation not permitted|could not receive data|connection to server'; then
+  ERRORS="$(printf '%s\n' "$combined" | sed -n 's/.*errors=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+  ERRORS="${ERRORS:-0}"
+
+  AUDIT_CASES=$audit_cases
+  UNIT_CASES=$unit_records
+  CASES=$((audit_cases + unit_records))
+
+  if printf '%s\n' "$combined" | grep -qiE 'psycopg|could not connect|connection refused|operation not permitted|could not receive data|connection to server'; then
     ENVERR=1
   else
     ENVERR=0
@@ -60,11 +82,11 @@ echo
 echo "baseline 未变异代码"
 probe "$BASE"
 if [ "$CODE" -ne 0 ] || [ "$CASES" -ne 0 ] || [ "$RECORDS" -ne 0 ]; then
-  echo "  baseline 不绿（exit=$CODE 失败用例=$CASES 失败记录=${RECORDS}）" >&2
+  echo "  baseline 不绿（exit=$CODE audit $AUDIT_CASES 条 / 单测 $UNIT_CASES 条）" >&2
   echo "  基线不通过时，任何变异的「变红」都无法归因，中止。" >&2
   exit 2
 fi
-echo "  exit=0 失败用例=0 失败记录=0 ✓"
+echo "  exit=0  audit 失败 0 条  单测失败 0 条 ✓"
 rm -rf "$BASE"
 echo
 
@@ -100,10 +122,10 @@ PY
     echo "  $label  未被检出 ✗ （护栏被破坏但仍然全绿）"
     fail=1
   elif [ "$hit" -lt "$expect" ]; then
-    echo "  $label  只红 $hit 条用例（失败记录 ${RECORDS}），少于预期 $expect ✗"
+    echo "  $label  只红 $hit 条用例（audit $AUDIT_CASES + 单测 ${UNIT_CASES}），少于预期 $expect ✗"
     fail=1
   else
-    echo "  $label  红 $hit 条用例（失败记录 ${RECORDS}）✓ （exit=${CODE}）"
+    echo "  $label  红 $hit 条用例（audit $AUDIT_CASES + 单测 ${UNIT_CASES}）✓ （exit=${CODE}）"
   fi
   rm -rf "$dir"
 }
@@ -147,9 +169,132 @@ try frontmatter-into-chunks \
     text = raw_text' \
   1
 
+# ---- W3 工具层（ADR 0004）----
+
+# 工具层不再复核 ACL：模拟检索层回归，看第二道防线是否真的在守
+try tool-acl-postcheck \
+  app/tools.py \
+  '        leaked = [
+            item
+            for item in results
+            if not (set(item.acl_tags) & set(self._ctx.principal_tags))
+        ]' \
+  '        leaked = []' \
+  1
+
+# 参数白名单失效：模型可以在参数里塞 groups
+try tool-param-whitelist \
+  app/tools.py \
+  'unknown = sorted(map(str, set(raw_args) - allowed))' \
+  'unknown = []' \
+  3
+
+# 引用封闭失效：可以引用未检索到的 chunk
+try tool-citation-closure \
+  app/tools.py \
+  'outside = [i for i in deduped if i not in available]' \
+  'outside = []' \
+  3
+
+# 审计栏变成回声（不再反映实际返回内容）
+try tool-acl-tags-echo \
+  app/tools.py \
+  '"acl_tags_seen": sorted({tag for item in results for tag in item.acl_tags}),' \
+  '"acl_tags_seen": sorted(self._ctx.principal_tags),' \
+  1
+
+# 审计摘要变成常量：只断言长度的话这条活不下来
+try tool-answer-digest-const \
+  app/tools.py \
+  '"answer_sha256": hashlib.sha256(answer.text.encode("utf-8")).hexdigest(),' \
+  '"answer_sha256": "0" * 64,' \
+  1
+
+# chunk_ids 长度上限失效：模型可以传 2 万条
+try tool-chunk-ids-cap \
+  app/tools.py \
+  'if len(chunk_ids) > MAX_CHUNK_IDS:' \
+  'if False:' \
+  1
+
+# 审计值不截断：模型能用超长 query 把日志撑爆
+try tool-audit-trim-value \
+  app/tools.py \
+  '    if len(text) <= MAX_AUDIT_STR:
+        return text' \
+  '    if True:
+        return text' \
+  1
+
+# 审计键不截断：单个超长 key 能把一条记录撑到上限的 25 倍
+try tool-audit-trim-key \
+  app/tools.py \
+  '            _clip(str(key)): _trim_for_audit(item, depth=depth + 1)' \
+  '            str(key): _trim_for_audit(item, depth=depth + 1)' \
+  1
+
+# tool / reason 不截断
+try tool-audit-trim-tool \
+  app/tools.py \
+  '                    tool=_clip(str(tool)),' \
+  '                    tool=str(tool),' \
+  1
+
+# 截断标记可被伪造
+try tool-audit-marker-forgeable \
+  app/tools.py \
+  'AUDIT_MARKER = "\x00truncated"' \
+  'AUDIT_MARKER = "truncated"' \
+  1
+
+# min_score 写死：只有用非默认值才能检出
+try tool-min-score-passthrough \
+  app/tools.py \
+  'min_score=self._ctx.min_score,' \
+  'min_score=0.0,' \
+  1
+
+# 空身份时跳过 ACL 复核（fail-closed 最关键的一格）
+try tool-postcheck-empty-principal \
+  app/tools.py \
+  '        leaked = [
+            item
+            for item in results
+            if not (set(item.acl_tags) & set(self._ctx.principal_tags))
+        ]' \
+  '        leaked = [] if not self._ctx.principal_tags else [
+            item
+            for item in results
+            if not (set(item.acl_tags) & set(self._ctx.principal_tags))
+        ]' \
+  1
+
+# 轨迹条目可被就地篡改（frozen 只挡字段赋值，不挡字段内 dict）
+try tool-trace-deep-mutable \
+  app/tools.py \
+  'return tuple(copy.deepcopy(event) for event in self._events)' \
+  'return tuple(self._events)' \
+  1
+
+# 参数白名单可被外部拓宽
+try tool-specs-widenable \
+  app/tools.py \
+  '{"required": frozenset({"query"}), "optional": frozenset({"top_k"})}' \
+  '{"required": {"query"}, "optional": {"top_k"}}' \
+  1
+
+# 未闭合 frontmatter 退回「当正文」—— fail-open 回归
+try frontmatter-unclosed-open \
+  app/acl.py \
+  '    # 有开头没闭合：作者写了 acl: 却没关上，退回“当正文”会让它静默变成公开。' \
+  '    return {}, text
+    # 有开头没闭合：作者写了 acl: 却没关上，退回“当正文”会让它静默变成公开。' \
+  2
+
 echo
 if [ "$fail" -eq 0 ]; then
-  echo "结论: 5/5 变异全部被检出（baseline 绿、无连接类错误），14 条对抗用例确实在守着对应路径。"
+  echo "结论: ${TOTAL_MUTATIONS}/${TOTAL_MUTATIONS} 变异全部被检出（baseline 绿、无连接类错误）。"
+  echo "探针 = W2 的 14 条对抗用例 + test_acl/test_tools 纯逻辑层。"
 else
   echo "结论: 有变异未被检出、或锚点失效、或环境异常，需要修正。" >&2
 fi

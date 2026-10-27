@@ -272,16 +272,17 @@ def retrieve_and_answer(
     generator: DeepSeekGenerator | None,
     top_k: int = 5,
     min_score: float | None = 0.0,
-    principal_tags: tuple[str, ...] | list[str] | None = None,
+    principal_tags: tuple[str, ...] | list[str] | None,
 ) -> tuple[list[RetrievedChunk], Answer]:
     """给 API 层复用的组合入口。
 
     刻意保持同步：embedding 与生成都是阻塞调用。FastAPI 里用普通 `def` 端点
     会自动扔到线程池；写成 async 反而会把事件循环卡住。
 
-    `principal_tags` 必须由调用方传入（不要在这里默认成 public），
-    让「忘了传身份」在类型层面就可见，而不是默默拿到最小权限、
-    以为自己在做鉴权而实际上什么都没验。
+    `principal_tags` 没有默认值：让「忘了传身份」在第一次运行就炸成一个 TypeError，
+    而不是默默拿到最小权限、以为自己在做鉴权而实际上什么都没验。
+    显式传 None 仍然允许（语义：调用方明确表示没有身份 → 只有 public）；
+    要表达「什么都看不到」请传空元组。
     """
     results = retrieve(
         conn,
