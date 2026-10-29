@@ -3,16 +3,16 @@
 ## 一图流
 
 用户
-  → Agent loop（最小版：调用序列由调用方给定，没有 planner）
-      ├─ tool: search_documents（pgvector + WHERE 前置 ACL）
-      ├─ tool: answer_with_citations（引用 ⊆ 上一次检索结果）
+  → 固定序列编排（`FIXED_SEQUENCE`，没有 planner）
+      ├─ step 1: search_documents（pgvector + WHERE 前置 ACL）
+      ├─ step 2: answer_with_citations（引用 ⊆ 上一次检索结果）
       └─ guardrail: 身份在工具入口绑定并全程透传，模型不能在参数里改
-      └─ 每次尝试（含被拒的）写一条 AuditEvent
+      └─ 两步共享一条轨迹：每次尝试（含被拒的）写一条 AuditEvent
 
 ## 三层
 
 - 内核：文档导入 → 切分 → embedding → pgvector → 检索 → 权限过滤 → 引用生成
-- 外壳：Agent loop + tool registry，检索是其中一个 tool
+- 外壳：固定序列编排 + tool registry，检索是其中一个 tool
 - 护栏：权限是 tool 调用 guardrail，不是 RAG 后处理
 
 ## 当前进度
@@ -46,11 +46,14 @@ question ──► bge-m3 ──► cosine top-k ──────────�
 
 第一块已落地：工具层（`app/tools.py`），设计见 `docs/adr/0004-auditable-tool-calls.md`。
 
+第二块已落地：固定序列编排（`app/orchestrator.py`）与带轨迹的 CLI（`app/agent.py`），
+设计见 `docs/adr/0005-fixed-sequence-orchestration.md`。
+
 ```
-调用方 ──► ToolRunner ──► search_documents     ──► retrieve()（ACL 在 WHERE）
-                    └──► answer_with_citations ──► generate（引用 ⊆ 检索结果）
-                    │
-                    └──► AuditEvent × N（每尝试一条，含被拒的）
+调用方 ──► run_fixed_sequence ──► ToolRunner ──► search_documents     ──► retrieve()（ACL 在 WHERE）
+                                            └──► answer_with_citations ──► generate（引用 ⊆ 检索结果）
+                                            │
+                                            └──► AuditEvent × N（两步共享，含被拒的）
 ```
 
 - 两个工具，签名里没有任何 groups/principal 参数；身份只从 `ToolContext` 来
@@ -58,8 +61,10 @@ question ──► bge-m3 ──► cosine top-k ──────────�
 - 引用封闭：`chunk_ids` 必须 ⊆ 上一次检索结果
 - 硬上限 2 次调用；被拒的尝试也占预算
 - 轨迹四组字段：输入 / 工具 / 输出 / 权限判定，JSON 可序列化，append-only
+- 固定两步：`search_documents → answer_with_citations`，顺序是模块级常量
+- 第二步的 `chunk_ids` 严格来自第一步输出；失败时异常对象带轨迹
 
-**还没有的**：planner、自主重试、多轮记忆、HTTP 端点。工具序列由调用方给定。
+**还没有的**：planner、自主重试、多轮记忆、HTTP 端点。序列固定，不由模型选。
 
 ### W3–4（未开始）：认证与 tool registry 扩展
 

@@ -14,7 +14,9 @@ W2 收官证据：权限与引用对抗用例 **14 条全绿，覆盖路径上 0
 
 W3 第一块已落地：`app/tools.py` 的两个工具、参数白名单与可审计轨迹，
 见「Agent 外壳最小版」与 `docs/adr/0004-auditable-tool-calls.md`。
-本块**没有 planner**：调用序列由调用方给定。
+W3 第二块已落地：`app/orchestrator.py` 按固定序列把两个工具串起来，两步共享
+同一条 `AuditEvent` 轨迹；`app/agent.py` 是带轨迹的 CLI。仍然**没有 planner**：
+顺序是模块级常量，不是模型选的。见 `docs/adr/0005-fixed-sequence-orchestration.md`。
 
 ## 目录
 
@@ -29,10 +31,12 @@ app/
   retrieve.py   向量检索（SQL 层 ACL 过滤，先于 LIMIT）
   generate.py   带引用生成 + 引用校验 + 抽取式兜底
   tools.py      Agent 外壳最小版：两个工具 + 参数白名单 + 可审计轨迹
+  orchestrator.py 固定序列编排：search → answer，共享一条轨迹
+  agent.py      编排 CLI（答案 + 轨迹）
   ask.py        端到端问答 CLI
 sql/schema.sql  documents / chunks（含向量与切分参数）
 data/samples/   样例文档
-docs/adr/       技术决策记录（0001–0004）
+docs/adr/       技术决策记录（0001–0005）
 scripts/        探针、库状态检查、权限用例清点与变异验证、轨迹演示
 docs/evidence/  清点/变异/轨迹演示的真实运行日志
 tests/          单元测试（无需数据库/无需模型）+ 集成测试（默认跳过）
@@ -875,6 +879,11 @@ EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
 # 看一条真实轨迹（需要样例文档已入库）
 .venv/bin/python -m scripts.demo_tool_trace
 .venv/bin/python -m scripts.demo_tool_trace --groups public,hr
+
+# 编排单元测试 / 真库集成测试
+.venv/bin/python -m unittest tests.test_orchestrator -v
+EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
+  .venv/bin/python -m unittest tests.test_orchestrator_db -v
 ```
 
 一次演示的真实输出存于 `docs/evidence/tool-trace-demo.log`：
@@ -895,6 +904,60 @@ EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
 `tests/test_tools_db.py` 证明**真身份真的进了 SQL**。两者分工不同，缺一个都会漏。
 轨迹里**不写文档正文**，只有 id / 分数 / 标签 / 布尔值 —— 审计日志不该成为
 第二个数据泄露面。
+
+## 固定序列编排
+
+W3 的第二块：`app/orchestrator.py` 把两个工具按**固定顺序**串起来，两步共享同一
+条审计轨迹。设计见 `docs/adr/0005-fixed-sequence-orchestration.md`。
+
+**仍然没有 planner**：序列是模块级常量 `FIXED_SEQUENCE`，不是模型或调用方给的。
+
+```python
+from app.orchestrator import run_fixed_sequence
+
+result = run_fixed_sequence(ctx, "员工年假怎么计算", top_k=5)
+print(result.answer.text)
+print(result.trace_json())      # 两条事件，call_index 0/1
+```
+
+固定行为：
+
+- 顺序：`search_documents` → `answer_with_citations`，写死在 `FIXED_SEQUENCE`
+- 第二步的 `chunk_ids` 严格来自第一步的返回值，调用方不能插话
+- 0 命中仍然执行第二步，产出如实拒答（`refused=true`），两条事件都在
+- 任何一步失败 → `OrchestrationError`，异常对象带 `events` 与 `trace_json()`
+- 两步共用一个 `ToolRunner`，所以轨迹**和调用预算**都共享：传一个已用过 1 次的
+  runner 进来，第二步会被 `capped`，不会偷偷重置预算
+
+```bash
+.venv/bin/python -m app.agent "员工年假怎么计算" --groups public,hr
+.venv/bin/python -m app.agent "员工年假怎么计算" --groups public,hr --trace
+```
+
+实测（样例库，身份 `public,hr`）：
+
+```
+检索命中 5 块: ['hr-leave-policy.md#0', ...]
+...
+轨迹（search_documents → answer_with_citations）:
+  [0] search_documents       ok  结果 5 块  chunk_ids=[3, 4, 5, 7, 6]  acl=where-before-limit/passed
+  [1] answer_with_citations  ok  引用映射 {'1': 3}  refused=False  unsupported=False
+```
+
+同一问题换成 `--groups public`：检索只剩 `it-security.md` 两块，回答以「现有资料未覆盖」
+开头说明缺什么，轨迹仍是两条 `ok`。完整输出见 `docs/evidence/orchestration-trace.log`。
+
+注：那次模型虽然写了拒答文本，却仍给片段标了 `[1][2]`，所以 `generate.py` 按既有
+规则（有合法引用就不算 `refused`）记成 `refused=false`。这是拒答判定的已知边界——
+「拒答文本 + 引用」会同时不算拒答也不算无依据。编排层不参与这个判定，只如实透传；
+要不要收紧属于生成层的事，不在本块范围内。
+
+编排层**不做参数预校验**：空问题、越界 `top_k` 直接交给工具层拒绝，这样被拒的
+调用仍然进入轨迹。编排层自己先 `raise` 的话，最需要审计的那次调用恰好没有记录。
+
+也因此 `app.agent --top-k` 的有效范围是 **1..20**（工具层的 `MAX_TOP_K`），
+超出会以 `invalid_args` 拒绝并退出 2。`app.ask` 走直连检索，没有这个上限 ——
+两个 CLI 在这点上不同，是有意的：限幅属于工具层 guardrail，不该为 CLI 放宽。
 
 ## 常用开关
 
@@ -931,7 +994,7 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 - ACL 是文档级标签，没有组继承、没有用户-组映射表；身份由调用方传入（CLI 的 `--groups`）
 - 检索层 ACL 与工具层 guardrail 已就位，但 **API 层还没有认证**：身份由调用方构造
   `ToolContext` 时注入，接入 HTTP 时必须从已验证的会话推导，不能让客户端自己声明
-- `tools.py` 只有工具与 guardrail，**没有 planner**：调用序列由调用方给定，
+- `orchestrator.py` 是**固定序列**，没有 planner：顺序写死在 `FIXED_SEQUENCE`，
   模型自主决策是下一块，不在最小版范围内
 - 没有增量监听，只能手动重跑
 - PDF/DOCX 未支持

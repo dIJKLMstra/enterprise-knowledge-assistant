@@ -198,6 +198,18 @@ class ToolRunner:
         # 上一次 search_documents 的结果，供 answer_with_citations 做引用封闭校验
         self._last_results: list[RetrievedChunk] = []
 
+    # ---------- 身份 ----------
+
+    @property
+    def ctx(self) -> ToolContext:
+        """构造时绑定的上下文（只读）。
+
+        调用方需要拿它做同一性校验：复用 runner 时，**身份以 runner 里的
+        `ToolContext` 为准**，不是调用方另外传的那个。没有这个属性，
+        “我传了 ctx，所以身份是我给的”就只能靠猜。
+        """
+        return self._ctx
+
     # ---------- 轨迹 ----------
 
     @property
