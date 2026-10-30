@@ -1,0 +1,129 @@
+# PDF 解析 spike 实测：基线（pypdf/pdfplumber）vs MinerU 4.0.12 flash
+# 环境：Intel Mac x86_64 / macOS 15.7.9 / CPU only / Python 3.11.17
+# MinerU 为独立 venv（未污染项目 .venv）；本地仅 flash 档可用
+# 抽样：每文档 3 页（第1页、1/3处、2/3处），纯扫描件同法
+
+## 自动指标
+
+[
+ {
+  "file": "arxiv-attention.pdf",
+  "pages": 15,
+  "base_chars": 9554,
+  "base_tables": 0,
+  "mineru_chars": 10380,
+  "mineru_headings": 6,
+  "mineru_table_rows": 6,
+  "mineru_img_blocks": 0,
+  "mineru_cjk": 0,
+  "base_cjk": 0
+ },
+ {
+  "file": "arxiv-bert.pdf",
+  "pages": 16,
+  "base_chars": 13176,
+  "base_tables": 0,
+  "mineru_chars": 14219,
+  "mineru_headings": 4,
+  "mineru_table_rows": 7,
+  "mineru_img_blocks": 0,
+  "mineru_cjk": 0,
+  "base_cjk": 0
+ },
+ {
+  "file": "arxiv-lora.pdf",
+  "pages": 26,
+  "base_chars": 12063,
+  "base_tables": 0,
+  "mineru_chars": 12730,
+  "mineru_headings": 6,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 1,
+  "mineru_cjk": 0,
+  "base_cjk": 0
+ },
+ {
+  "file": "arxiv-resnet.pdf",
+  "pages": 12,
+  "base_chars": 14614,
+  "base_tables": 5,
+  "mineru_chars": 15451,
+  "mineru_headings": 5,
+  "mineru_table_rows": 17,
+  "mineru_img_blocks": 2,
+  "mineru_cjk": 0,
+  "base_cjk": 0
+ },
+ {
+  "file": "chinaxiv-cn-paper.pdf",
+  "pages": 9,
+  "base_chars": 6683,
+  "base_tables": 1,
+  "mineru_chars": 6422,
+  "mineru_headings": 7,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 0,
+  "mineru_cjk": 4438,
+  "base_cjk": 4441
+ },
+ {
+  "file": "cn-gazette-2005.pdf",
+  "pages": 1,
+  "base_chars": 1372,
+  "base_tables": 1,
+  "mineru_chars": 3132,
+  "mineru_headings": 2,
+  "mineru_table_rows": 1,
+  "mineru_img_blocks": 4,
+  "mineru_cjk": 944,
+  "base_cjk": 944
+ },
+ {
+  "file": "cnnic-report-54.pdf",
+  "pages": 61,
+  "base_chars": 1584,
+  "base_tables": 2,
+  "mineru_chars": 2750,
+  "mineru_headings": 2,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 7,
+  "mineru_cjk": 712,
+  "base_cjk": 712
+ },
+ {
+  "file": "cnnic-report.pdf",
+  "pages": 98,
+  "base_chars": 135,
+  "base_tables": 0,
+  "mineru_chars": 1409,
+  "mineru_headings": 2,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 8,
+  "mineru_cjk": 377,
+  "base_cjk": 50
+ },
+ {
+  "file": "ia-xinshenbao-1919.pdf",
+  "pages": 14,
+  "base_chars": 0,
+  "base_tables": 0,
+  "mineru_chars": 13565,
+  "mineru_headings": 13,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 10,
+  "mineru_cjk": 11946,
+  "base_cjk": 0
+ },
+ {
+  "file": "nist-800-53r5.pdf",
+  "pages": 492,
+  "base_chars": 7928,
+  "base_tables": 0,
+  "mineru_chars": 8039,
+  "mineru_headings": 6,
+  "mineru_table_rows": 0,
+  "mineru_img_blocks": 2,
+  "mineru_cjk": 0,
+  "base_cjk": 0
+ }
+]
