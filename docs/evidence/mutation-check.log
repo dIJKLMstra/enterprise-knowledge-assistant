@@ -1,5 +1,7 @@
-# 2026-10-27 10:50
+# 2026-11-09
 # 命令：EKA_TEST_DATABASE_URL=... ./scripts/mutate_check.sh
+# 变更：探针从 test_acl/test_tools 扩到 test_orchestrator/test_agent/test_ask，
+#       新增编排与 CLI 8 条变异，总数 20 -> 28。
 
 变异验证（每次都在临时副本里进行，工作区不变）
 
@@ -23,9 +25,18 @@ baseline 未变异代码
   tool-audit-marker-forgeable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
   tool-min-score-passthrough  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
   tool-postcheck-empty-principal  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
-  tool-trace-deep-mutable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-trace-deep-mutable  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   tool-specs-widenable  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   frontmatter-unclosed-open  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-sequence-order  红 16 条用例（audit 0 + 单测 16）✓ （exit=1）
+  orch-ctx-identity-check  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  orch-error-drops-trace  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-second-step-ids  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-trace-not-snapshot  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  cli-unsupported-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  cli-orchestration-error-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  cli-conn-close-skipped  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
 
-结论: 20/20 变异全部被检出（baseline 绿、无连接类错误）。
-探针 = W2 的 14 条对抗用例 + test_acl/test_tools 纯逻辑层。
+结论: 28/28 变异全部被检出（baseline 绿、无连接类错误）。
+分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。
+探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。

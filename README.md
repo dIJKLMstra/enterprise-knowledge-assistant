@@ -585,12 +585,21 @@ baseline 未变异代码
   tool-audit-marker-forgeable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
   tool-min-score-passthrough  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
   tool-postcheck-empty-principal  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
-  tool-trace-deep-mutable  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  tool-trace-deep-mutable  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   tool-specs-widenable  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   frontmatter-unclosed-open  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-sequence-order  红 16 条用例（audit 0 + 单测 16）✓ （exit=1）
+  orch-ctx-identity-check  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  orch-error-drops-trace  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-second-step-ids  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  orch-trace-not-snapshot  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  cli-unsupported-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  cli-orchestration-error-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
+  cli-conn-close-skipped  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
 
-结论: 20/20 变异全部被检出（baseline 绿、无连接类错误）。
-探针 = W2 的 14 条对抗用例 + test_acl/test_tools 纯逻辑层。
+结论: 28/28 变异全部被检出（baseline 绿、无连接类错误）。
+分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。
+探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。
 ```
 
 每个变异改的是哪里：
@@ -613,6 +622,14 @@ baseline 未变异代码
 - `tool-specs-widenable`：`app/tools.py` 把白名单的 `frozenset` 换回可变 `set`
 - `tool-postcheck-empty-principal`：`app/tools.py` 在空身份时跳过 ACL 复核
 - `frontmatter-unclosed-open`：`app/acl.py` 让未闭合 frontmatter 退回「当正文」
+- `orch-sequence-order`：`app/orchestrator.py` 把 `FIXED_SEQUENCE` 两步调换
+- `orch-ctx-identity-check`：`app/orchestrator.py` 关掉「runner 与传入 ctx 必须同一个」校验
+- `orch-error-drops-trace`：`OrchestrationError` 不再携带已产生的轨迹
+- `orch-second-step-ids`：第二步不再用第一步输出，改成空 `chunk_ids`
+- `orch-trace-not-snapshot`：返回的轨迹改为引用内部 `_events`，可被篡改
+- `cli-unsupported-exit-zero`：`app/ask.py` 的 `exit_code` 让「有结论无引用」返回 0
+- `cli-orchestration-error-exit-zero`：`app/agent.py` 编排出错时退出码改成 0
+- `cli-conn-close-skipped`：`app/agent.py` 的 `finally` 不再关闭连接
 
 **面试官问「删掉 ACL 过滤红几条」，答案是 3 条**（14 条里那 3 条 `sql` 层用例）。
 失败记录是 5，因为 `test_document_without_acl_is_invisible_to_everyone` 对三类身份

@@ -37,7 +37,9 @@ probe() {
   local out_a out_u code_a code_u
   out_a="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m scripts.audit_permissions 2>&1)"
   code_a=$?
-  out_u="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m unittest tests.test_acl tests.test_tools 2>&1)"
+  out_u="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m unittest \
+    tests.test_acl tests.test_tools tests.test_orchestrator tests.test_agent \
+    tests.test_ask 2>&1)"
   code_u=$?
 
   local combined
@@ -291,10 +293,76 @@ try frontmatter-unclosed-open \
     # 有开头没闭合：作者写了 acl: 却没关上，退回“当正文”会让它静默变成公开。' \
   2
 
+# ---------- 编排层与 CLI ----------
+# 前三块（ACL / 检索 / 工具）之外，编排与 CLI 是 W3 新增的两层。
+# 它们各自的不变量都在注释里写着，但没有变异验证就是在赌注释没漂移。
+
+# 固定序列被换序。ADR 0005 明确「没有 planner，顺序是模块常量」——
+# 调换顺序会让第二步先跑，缺 chunk_ids 直接失败，但只有测试能说明这一点。
+try orch-sequence-order \
+  app/orchestrator.py \
+  'FIXED_SEQUENCE: tuple[str, ...] = ("search_documents", "answer_with_citations")' \
+  'FIXED_SEQUENCE: tuple[str, ...] = ("answer_with_citations", "search_documents")' \
+  2
+
+# 去掉 ctx 同一性校验：另传一个身份会被静默忽略，
+# 调用方以「我传了 ctx」为由相信身份是自己给的 —— 静默越权。
+try orch-ctx-identity-check \
+  app/orchestrator.py \
+  '    if runner is not None and runner.ctx is not ctx:' \
+  '    if False and runner is not None and runner.ctx is not ctx:' \
+  1
+
+# 失败时不带轨迹：最需要审计的那次调用恰好没有记录。
+try orch-error-drops-trace \
+  app/orchestrator.py \
+  '            f"{FIXED_SEQUENCE[0]} 失败: {exc}", events=tools.events' \
+  '            f"{FIXED_SEQUENCE[0]} 失败: {exc}", events=()' \
+  1
+
+# 第二步参数不再来自第一步输出：引用窗口被掏空，
+# 答案会退化成「无引用」的抽取式，而轨迹里两步都显示 ok。
+try orch-second-step-ids \
+  app/orchestrator.py \
+  '    chunk_ids = [item.chunk_id for item in chunks]' \
+  '    chunk_ids = []' \
+  2
+
+# 返回值的轨迹不是快照：改 result 能篡改 runner 的历史。
+try orch-trace-not-snapshot \
+  app/orchestrator.py \
+  '        events=tools.events,' \
+  '        events=tools._events,' \
+  1
+
+# 「有结论但无依据」退出码 0：幻觉被当成成功，CI 与告警全部失效。
+try cli-unsupported-exit-zero \
+  app/ask.py \
+  '    return 1 if answer.unsupported else 0' \
+  '    return 0' \
+  2
+
+# 编排失败退出码 0：脚本化调用无法区分「答了」和「炸了」。
+try cli-orchestration-error-exit-zero \
+  app/agent.py \
+  '            return 2' \
+  '            return 0' \
+  1
+
+# 连接不关：长跑 CLI 会耗尽连接池，且失败路径泄漏更隐蔽。
+try cli-conn-close-skipped \
+  app/agent.py \
+  '    finally:
+        conn.close()' \
+  '    finally:
+        pass' \
+  1
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "结论: ${TOTAL_MUTATIONS}/${TOTAL_MUTATIONS} 变异全部被检出（baseline 绿、无连接类错误）。"
-  echo "探针 = W2 的 14 条对抗用例 + test_acl/test_tools 纯逻辑层。"
+  echo "分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。"
+  echo "探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。"
 else
   echo "结论: 有变异未被检出、或锚点失效、或环境异常，需要修正。" >&2
 fi
