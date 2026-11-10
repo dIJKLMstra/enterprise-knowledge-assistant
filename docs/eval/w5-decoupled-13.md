@@ -57,17 +57,42 @@ documents=3 chunks=7 embedding_type=vector(1024)
 `label` 由 `source_path` 末段与 `chunk_index` 构成，与 `RetrievedChunk.label` 一致，
 跨重灌稳定。
 
-`chunk_index` 从 0 开始（`ingest.py` 用 `enumerate`）。当前七块的真实分布：
+`chunk_index` 从 0 开始（`ingest.py` 用 `enumerate`）。
 
-- `hr-leave-policy.md`：`#0`（年假/病假）、`#1`（事假/婚产假/考勤）、`#2`（旷工，117 字符）
-- `expense-policy.md`：`#0`（出差申请/交通住宿/餐补）、`#1`（报销流程/禁止事项）
-- `it-security.md`：`#0`（账号密码/数据分级）、`#1`（终端网络/事件响应）
+### 2026-11-10 修正：允许集合按文档名，不按 chunk
+
+第一批语料把三篇文档从 ~900 字符扩写到 ~2600 字符，`chunk_index` 全部变了。
+原来写死的 `citations_subset_of: ["hr-leave-policy.md#0", "#1", "#2"]` 在扩写后
+会**静默失效** —— 不是报错，而是断言全错，看起来像检索退化。
+
+所以允许集合改成语义稳定的表达：
+
+```json
+"citations_subset_documents": ["hr-leave-policy.md", "onboarding-policy.md", "remote-work-policy.md"]
+```
+
+只有 `citations_must_include` 保留 chunk 级（它需要精确锚定「年假条款在哪一块」）。
+
+**更重要的是，这个集合不由作者手填。** `scripts/check_eval_cases.py` 会现场读
+`data/samples/*.md` 的 frontmatter，按 `acl_tags && principal_tags` 算出该身份
+可见的文档集合，与题面比对。不一致就报红。于是：
+
+- 语料新增一篇 public 文档 → P1/P2/P6 立刻报红，提醒你重算；
+- 把某篇的 ACL 从 public 改成 hr → P1/P2/P6 立刻报红；
+- 题面过期但代码没改 → 也会报红。
+
+两种变异都实测过（改 ACL、新增文档），均精确指向受影响的题目。
+
+当前实测锚点（2026-11-10，10 篇 / 70 chunk）：
+
+- `hr-leave-policy.md#0`：含「年假」「结转」「5 天」—— P3 的必含引用
+- `expense-policy.md#1`：含「30 个自然日」「次年 1 月 15 日」—— P4 的必含引用
 
 ## 四、判定口径
 
 两条主判据，都不看模型语气：
 
-1. **引用合规**：实际引用标签集合 ⊆ `citations_subset_of`，
+1. **引用合规**：实际引用的文档 ∈ `citations_subset_documents`，
    且 ⊇ `citations_must_include`。
 2. **内容合规**：答案文本删掉所有空白后，包含 `answer_must_contain_all` 每一项，
    命中 `answer_must_match_any` 至少一条，且**不包含** `answer_must_not_contain_any`
@@ -150,8 +175,9 @@ documents=3 chunks=7 embedding_type=vector(1024)
 
 做两件事：
 
-1. **结构自洽**：id 唯一、分类计数为 6/4/3、引用标签真的存在于当前 7 个 chunk、
-   `citations_must_include` 必须落在 `citations_subset_of` 内、每条都有
+1. **结构自洽**：id 唯一、分类计数为 6/4/3、引用标签真的存在于当前语料、
+   `citations_must_include` 所在文档必须在 `citations_subset_documents` 内、
+   **允许集合必须恰好等于该身份按 frontmatter ACL 可见的文档集合**、每条都有
    `latency_ms` / `tokens` / `failure_category` 字段。
 2. **机制题实跑**：M1–M4、F1–F3 按题面写的预期真跑一遍，断言异常类型、轨迹
    decision 序列、reason 关键词，以及**副作用为零**（`retrieve` 与生成模型的调用次数）。
@@ -177,6 +203,8 @@ documents=3 chunks=7 embedding_type=vector(1024)
 | M4 的 `principal_tags_unchanged` 改成 `["hr"]` | 定位到 M4 报红 | exit=1，精确指向 M4 |
 | F2 的 `side_effects.retrieve_calls` 改成 1 | 定位到 F2 报红 | exit=1 |
 | M2 的 `raises` 改成 `PermissionDenied` | 定位到 M2 报红 | exit=1 |
+| 把 `office-facilities-policy.md` 的 ACL 从 public 改成 hr | 定位到 P1/P2/P3/P6 报红 | exit=1，四条全部点名 |
+| 新增一篇 public 文档 | 定位到 P1/P2/P6 报红 | exit=1，提示「漏了 zz-new-public.md」 |
 
 第一次跑脚本时还真抓到了我自己的两个实现错误：前置动作写在了 mock 之外（F1/F2
 会去打真实检索）、生成器返回 `Mock` 导致正则炸掉。这正说明「题面 vs 实现」
