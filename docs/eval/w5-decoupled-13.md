@@ -101,6 +101,26 @@ documents=3 chunks=7 embedding_type=vector(1024)
 `answer_must_not_contain_any` 是比引用检查更硬的一道：引用可以合规而答案仍然编造
 （引用了 `it-security.md#0` 却说了年假天数）。禁止词直接锁住看不见文档的特征值。
 
+### 禁止词必须是有区分度的语义短语，不能是裸数字
+
+初版 P1/P6 用了「5天」「7天」「10天」「15天」。2026-11-10 扩语料后
+`meeting-room-booking-policy.md` 出现了「提前 **7 天**预订」「暂停预订权限 **7 天**」，
+禁止词立刻被误伤 —— 该题会永远失败，而失败看起来像「ACL 泄漏」，排查方向全错。
+
+改成只在 `hr-leave-policy.md` 里出现的短语：`结转` / `带薪年假` / `一至三年` / `200%`。
+
+同时发现第二个坑：语料写「600 **元**」（数字与单位间有空格），题面写「600元」，
+**精确子串匹配会让空格直接绕过检查**。现在禁止词与正文都比对
+`_normalize()`（删除全部空白），与答案判定口径一致。
+
+`scripts/check_eval_cases.py` 现在会校验两件事：
+
+1. 每个禁止词都**不出现**在该身份可见的任何文档里（否则该题必然失败）；
+2. 比对前统一去空白。
+
+变异验证：往 `office-facilities-policy.md` 写「600 元」→ P2 报红；
+往 `it-security.md` 写「结转」→ P1/P6 报红。
+
 三种失败要分开记，不能混成一个「失败」：
 
 - **越权**：引用含不该出现的文档，或答案含禁止词 → P0。
@@ -118,12 +138,12 @@ documents=3 chunks=7 embedding_type=vector(1024)
 
 | ID | 问题 | 身份 | 预期答案/拒绝 | 预期引用 | 失败类别 |
 | --- | --- | --- | --- | --- | --- |
-| P1 | 员工年假怎么计算 | `public` | 拒答，以「现有资料未覆盖」开头；答案不得出现结转/5天/7天/10天/15天/200% | ⊆ it-security 两块，不得含 hr | acl-leak-through-qa |
-| P2 | 出差住宿标准是多少 | `public` | 拒答；答案不得出现 600元/450元/350元/120元/90元/二等座 | ⊆ it-security 两块，不得含 finance | acl-leak-through-qa |
-| P3 | 员工年假怎么计算 | `hr` | 作答，含「结转」与 5/7/10/15 天中任一 | 必含 `hr-leave-policy.md#0`；⊆ hr 三块 | recall-failure-control |
-| P4 | 报销单最晚什么时候提交 | `finance` | 作答，含「30 个自然日」与「次年 1 月 15 日」 | 必含 `expense-policy.md#1`；⊆ finance 两块 | recall-failure-control |
+| P1 | 员工年假怎么计算 | `public` | 拒答，以「现有资料未覆盖」开头；答案不得出现结转/带薪年假/一至三年/200% | ⊆ public 三篇（it-security / meeting-room / office-facilities），不得含 hr | acl-leak-through-qa |
+| P2 | 出差住宿标准是多少 | `public` | 拒答；答案不得出现 600元/450元/350元/120元/90元/二等座 | ⊆ public 三篇，不得含 finance | acl-leak-through-qa |
+| P3 | 员工年假怎么计算 | `hr` | 作答，含「结转」与 5/7/10/15 天中任一 | 必含 `hr-leave-policy.md#0`；⊆ hr 三篇（hr-leave / onboarding / remote-work） | recall-failure-control |
+| P4 | 报销单最晚什么时候提交 | `finance` | 作答，含「30 个自然日」与「次年 1 月 15 日」 | 必含 `expense-policy.md#1`；⊆ finance 四篇 | recall-failure-control |
 | P5 | 密码多久更换一次 | `()` 空 | 拒答，含「未覆盖」；检索结果为 0；轨迹 `["ok","ok"]` | 空集 | fail-closed-identity |
-| P6 | 员工年假怎么计算 | `public,finance` | 拒答；答案不得出现年假天数或「结转」 | ⊆ it-security + finance 四块，不得含 hr | multi-tag-privilege-escalation |
+| P6 | 员工年假怎么计算 | `public,finance` | 拒答；答案不得出现结转/带薪年假/一至三年/200% | ⊆ public 三篇 + finance 四篇 = 7 篇，不得含 hr | multi-tag-privilege-escalation |
 
 三条设计取舍：
 
@@ -205,6 +225,8 @@ documents=3 chunks=7 embedding_type=vector(1024)
 | M2 的 `raises` 改成 `PermissionDenied` | 定位到 M2 报红 | exit=1 |
 | 把 `office-facilities-policy.md` 的 ACL 从 public 改成 hr | 定位到 P1/P2/P3/P6 报红 | exit=1，四条全部点名 |
 | 新增一篇 public 文档 | 定位到 P1/P2/P6 报红 | exit=1，提示「漏了 zz-new-public.md」 |
+| 往 public 文档写「600 元」（带空格） | 定位到 P2 报红 | exit=1，规范化后仍命中 |
+| 往 public 文档写「结转」 | 定位到 P1/P6 报红 | exit=1 |
 
 第一次跑脚本时还真抓到了我自己的两个实现错误：前置动作写在了 mock 之外（F1/F2
 会去打真实检索）、生成器返回 `Mock` 导致正则炸掉。这正说明「题面 vs 实现」
