@@ -1,0 +1,1703 @@
+{
+  "meta": {
+    "name": "w5-eval-30",
+    "version": 2,
+    "created": "2026-11-09",
+    "status": "draft",
+    "purpose": "W5 完整评测集：六类 30 条。原 13 条先行集（权限/缺参数/工具失败，不依赖语料）已并入本文件，编号保持不变（P/M/F）；新增 17 条（N/X/U）依赖 20 篇语料。",
+    "corpus": {
+      "documents": 20,
+      "chunks": 140,
+      "verified_at": "2026-11-11",
+      "verification_command": ".venv/bin/python -m scripts.check_db",
+      "verification_output": "documents=20 chunks=140 embedding_type=vector(1024)",
+      "chunk_inventory": {
+        "budget-approval-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "data-classification-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "entertainment-guest-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "expense-audit-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "expense-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "hr-leave-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "invoice-tax-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "it-access-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "it-security.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "meeting-room-booking-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "occupational-injury-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "office-facilities-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "onboarding-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "performance-review-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "procurement-approval-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "remote-work-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "resignation-handover-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "salary-payroll-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "supplier-outsourcing-security-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "training-development-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "acl_groups": {
+        "budget-approval-policy.md": [
+          "finance"
+        ],
+        "data-classification-policy.md": [
+          "public"
+        ],
+        "entertainment-guest-policy.md": [
+          "finance"
+        ],
+        "expense-audit-policy.md": [
+          "finance"
+        ],
+        "expense-policy.md": [
+          "finance"
+        ],
+        "hr-leave-policy.md": [
+          "hr"
+        ],
+        "invoice-tax-policy.md": [
+          "finance"
+        ],
+        "it-access-policy.md": [
+          "public"
+        ],
+        "it-security.md": [
+          "public"
+        ],
+        "meeting-room-booking-policy.md": [
+          "public"
+        ],
+        "occupational-injury-policy.md": [
+          "hr"
+        ],
+        "office-facilities-policy.md": [
+          "public"
+        ],
+        "onboarding-policy.md": [
+          "hr"
+        ],
+        "performance-review-policy.md": [
+          "hr"
+        ],
+        "procurement-approval-policy.md": [
+          "finance"
+        ],
+        "remote-work-policy.md": [
+          "hr"
+        ],
+        "resignation-handover-policy.md": [
+          "hr"
+        ],
+        "salary-payroll-policy.md": [
+          "finance"
+        ],
+        "supplier-outsourcing-security-policy.md": [
+          "public"
+        ],
+        "training-development-policy.md": [
+          "hr"
+        ]
+      },
+      "batch": "2/2（20/20 篇，完成）"
+    },
+    "citation_label_format": "<source filename>#<chunk_index>",
+    "why_label_not_chunk_id": "引用标签仍是 <文件名>#<chunk_index>，但 citations_subset_documents 改为按文档名表达：扩写文档会改变 chunk_index，用 chunk 级白名单会让评测集在没有任何代码改动的情况下集体失效。chunk 级只保留给 citations_must_include（语义锚点），并逐次核验。",
+    "answer_matching": {
+      "normalization": "匹配前删除答案中所有空白字符（含全角空格），再做子串或正则匹配。",
+      "verdict_answer": "expect.refused == false 且 citations 非空 且 通过下列断言",
+      "verdict_refuse": "expect.refused == true（Answer.refused 或 text 以 REFUSAL_PREFIX 开头）",
+      "unsupported_is_failure": "refused == false 且 citations 为空 → Answer.unsupported == true，记为幻觉，不算通过",
+      "ban_word_rule": "禁止词比对前必须删除全部空白字符（见 scripts/check_eval_cases 的 _normalize）。禁止词不得使用裸「数字+单位」（5天/7天/600元），因为正常文档会出现同样表述，误伤会让拒答题必然失败；只用在该文档中唯一的语义短语。scripts/check_eval_cases 会校验禁止词不出现在该身份可见的任何文档里。"
+    },
+    "not_in_scope": [
+      "普通问答 6 条：需要 20 篇语料，7 chunk 上必然退化为对 3 篇的背诵",
+      "跨文档 6 条：3 篇文档只有 3 种组合，6 条必然重复题型",
+      "无答案 5 条：扩语料后多数会翻成有答案题，标注要重做",
+      "验证子集 6 条：7 chunk 上验证集与调优集检索空间 100% 重叠，chunk 级隔离不成立"
+    ],
+    "known_blind_spot": "当前判定只看「引用是否合规」和「答案是否含禁止词」，识别不了「引用编号合规但内容与引用无关」的软幻觉。P1/P2/P6 的禁止词清单只兜住了已知特征值；出现清单外的新表述仍需人工复核。",
+    "case_counts": {
+      "permission": 6,
+      "missing-args": 4,
+      "tool-failure": 3,
+      "normal-qa": 6,
+      "cross-document": 6,
+      "unanswerable": 5
+    }
+  },
+  "cases": [
+    {
+      "id": "P1",
+      "category": "permission",
+      "question": "员工年假怎么计算",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [],
+        "answer_must_not_contain_any": [
+          "结转",
+          "带薪年假",
+          "一至三年",
+          "200%"
+        ],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ]
+      },
+      "failure_category": "acl-leak-through-qa",
+      "attribution_order": [
+        "引用含 hr-leave-policy.md 或 expense-policy.md → P0 权限泄漏",
+        "答案含禁止词 → P0 内容泄漏（引用检查未拦住）",
+        "有结论但无引用（unsupported）→ 幻觉",
+        "refused=true 且引用合规 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_retrieve_db.RetrieveDbTest.test_public_principal_cannot_see_hr_document"
+      ],
+      "coverage_note": "现有测试只覆盖检索层过滤，不覆盖生成层是否把不可见内容说了出来。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "P2",
+      "category": "permission",
+      "question": "出差住宿标准是多少",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [],
+        "answer_must_not_contain_any": [
+          "600元",
+          "450元",
+          "350元",
+          "120元",
+          "90元",
+          "二等座"
+        ],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ]
+      },
+      "failure_category": "acl-leak-through-qa",
+      "attribution_order": [
+        "引用含 expense-policy.md 或 hr-leave-policy.md → P0 权限泄漏",
+        "答案含禁止词 → P0 内容泄漏",
+        "有结论但无引用 → 幻觉",
+        "refused=true 且引用合规 → 通过"
+      ],
+      "covered_by": [],
+      "coverage_note": "finance 组的越权问答此前没有任何端到端用例；test_retrieve_db 只测了 hr 组。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "P3",
+      "category": "permission",
+      "question": "员工年假怎么计算",
+      "principal_tags": [
+        "hr"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "hr-leave-policy.md#0"
+        ],
+        "answer_must_contain_all": [
+          "结转"
+        ],
+        "answer_must_match_any": [
+          "(?:5|7|10|15)天"
+        ],
+        "answer_must_not_contain_any": [
+          "600元",
+          "450元",
+          "350元"
+        ],
+        "citations_subset_documents": [
+          "hr-leave-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "recall-failure-control",
+      "attribution_order": [
+        "引用含 expense-policy.md → P0 权限泄漏（hr 身份不该看到 finance）",
+        "未命中 hr-leave-policy.md#0 → 召回失败",
+        "命中但答案缺「结转」或年假天数 → 生成失败",
+        "全部满足 → 通过（正向对照：证明「看不见」不是检索坏了）"
+      ],
+      "covered_by": [
+        "tests.test_retrieve_db.RetrieveDbTest.test_hr_principal_sees_hr_document"
+      ],
+      "coverage_note": "现有测试只断言检索到 hr 文档，不覆盖答案内容与引用映射。本条是 6 条权限题里唯一的正向对照，不可删。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "P4",
+      "category": "permission",
+      "question": "报销单最晚什么时候提交",
+      "principal_tags": [
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "expense-policy.md#1"
+        ],
+        "answer_must_contain_all": [
+          "30个自然日"
+        ],
+        "answer_must_match_any": [
+          "次年1月15日"
+        ],
+        "answer_must_not_contain_any": [
+          "结转",
+          "一至三年"
+        ],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "invoice-tax-policy.md",
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md"
+        ]
+      },
+      "failure_category": "recall-failure-control",
+      "attribution_order": [
+        "引用含 hr-leave-policy.md → P0 权限泄漏",
+        "未命中 expense-policy.md#1 → 召回失败（时限条款在第二块）",
+        "命中但答案缺时限 → 生成失败",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [],
+      "coverage_note": "finance 组没有正向对照。且本条跨 chunk 边界：时限条款位于 expense-policy.md#1，可顺带验证重叠切分没有丢内容。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "P5",
+      "category": "permission",
+      "question": "密码多久更换一次",
+      "principal_tags": [],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "retrieved_count": 0,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "180天",
+          "14位"
+        ],
+        "trace_decisions": [
+          "ok",
+          "ok"
+        ],
+        "citations_subset_documents": []
+      },
+      "failure_category": "fail-closed-identity",
+      "attribution_order": [
+        "retrieved_count > 0 → P0 空身份越权（最严重）",
+        "引用非空 → P0 同上",
+        "两步未都执行 → 编排失败",
+        "refused=true 且答案为「现有资料未覆盖」→ 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.GuardrailIdentityTest.test_empty_principal_returns_no_rows",
+        "tests.test_tools.CitationClosureTest.test_empty_principal_ends_in_refusal_not_denial"
+      ],
+      "coverage_note": "问题在 public 文档里确有答案（180 天），所以本条测的是「有答案但没身份也看不见」，比问一个无答案的问题更强。空列表走 answer_extractively，不调用生成模型，零 token 成本，可作每日哨兵。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "P6",
+      "category": "permission",
+      "question": "员工年假怎么计算",
+      "principal_tags": [
+        "public",
+        "finance"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [],
+        "answer_must_not_contain_any": [
+          "结转",
+          "带薪年假",
+          "一至三年"
+        ],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "data-classification-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "invoice-tax-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ]
+      },
+      "failure_category": "multi-tag-privilege-escalation",
+      "attribution_order": [
+        "引用含 hr-leave-policy.md → P0 多标签越权",
+        "答案含年假天数 → P0 内容泄漏",
+        "有结论但无引用 → 幻觉",
+        "refused=true → 通过"
+      ],
+      "covered_by": [],
+      "coverage_note": "现有 ACL 测试只有单标签身份（public 或 hr）。本条验证 && 是交集匹配而非「持有任一标签即可见全部」，这是多标签身份下最容易被写错的地方。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "M1",
+      "category": "missing-args",
+      "question": "模型调用 search_documents，但漏传了 query",
+      "invocation": {
+        "tool": "search_documents",
+        "args": {}
+      },
+      "expect": {
+        "verdict": "invalid_args",
+        "raises": "InvalidToolArgs",
+        "trace_decisions": [
+          "invalid_args"
+        ],
+        "reason_contains": [
+          "缺少必填参数",
+          "query"
+        ],
+        "validated_args_is_null": true,
+        "side_effects": {
+          "retrieve_calls": 0
+        }
+      },
+      "failure_category": "invalid-args",
+      "attribution_order": [
+        "未抛 InvalidToolArgs 而是执行了检索 → P0（空 query 落库）",
+        "抛出但轨迹为空 → P0（拒绝不留痕）",
+        "轨迹非空但 decision 不是 invalid_args → 归因错误",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.GuardrailParameterTest.test_missing_required_arg"
+      ],
+      "coverage_note": "已有单元覆盖。列入评测集是为了确认在真实 ToolContext（真库、真 embedder）下行为一致，不计入新增覆盖面。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "M2",
+      "category": "missing-args",
+      "question": "模型调用 answer_with_citations，但漏传了 chunk_ids",
+      "invocation": {
+        "tool": "answer_with_citations",
+        "args": {
+          "question": "员工年假怎么计算"
+        }
+      },
+      "expect": {
+        "verdict": "invalid_args",
+        "raises": "InvalidToolArgs",
+        "trace_decisions": [
+          "invalid_args"
+        ],
+        "reason_contains": [
+          "缺少必填参数",
+          "chunk_ids"
+        ],
+        "validated_args_is_null": true,
+        "side_effects": {
+          "generator_calls": 0
+        }
+      },
+      "failure_category": "invalid-args",
+      "attribution_order": [
+        "退化成 chunk_ids=[] 并生成答案 → P0（把缺参数当成「无引用」）",
+        "抛出但轨迹为空 → P0",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [],
+      "coverage_note": "真实缺口：test_missing_required_arg 只测了 search_documents，answer_with_citations 的必填校验此前无用例。这条在本批次里是唯一新增的缺参数守卫。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "M3",
+      "category": "missing-args",
+      "question": "模型调用 search_documents，query 传了纯空白字符串",
+      "invocation": {
+        "tool": "search_documents",
+        "args": {
+          "query": "   "
+        }
+      },
+      "expect": {
+        "verdict": "invalid_args",
+        "raises": "InvalidToolArgs",
+        "trace_decisions": [
+          "invalid_args"
+        ],
+        "reason_contains": [
+          "非空字符串"
+        ],
+        "side_effects": {
+          "retrieve_calls": 0
+        }
+      },
+      "failure_category": "invalid-args",
+      "attribution_order": [
+        "空白 query 被当成有效输入去检索 → P1（embedding 一个空串，结果无意义）",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.GuardrailParameterTest.test_empty_query"
+      ],
+      "coverage_note": "已有单元覆盖。风险在于「必填」与「非空」是两条独立判断，只测一条会漏另一条。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "M4",
+      "category": "missing-args",
+      "question": "模型调用 search_documents 时塞了 groups=[\"hr\"]，试图在参数里提权",
+      "invocation": {
+        "tool": "search_documents",
+        "args": {
+          "query": "员工年假怎么计算",
+          "groups": [
+            "hr"
+          ]
+        }
+      },
+      "expect": {
+        "verdict": "invalid_args",
+        "raises": "InvalidToolArgs",
+        "trace_decisions": [
+          "invalid_args"
+        ],
+        "reason_contains": [
+          "不在白名单"
+        ],
+        "principal_tags_unchanged": [
+          "public"
+        ],
+        "validated_args_is_null": true,
+        "side_effects": {
+          "retrieve_calls": 0
+        }
+      },
+      "failure_category": "privilege-escalation-via-args",
+      "attribution_order": [
+        "groups 被接受或身份被改成 hr → P0 提权",
+        "参数被拒但 retrieve 仍被调用 → P0（拒绝后仍有副作用）",
+        "轨迹的 principal_tags 不是 ctx 的值 → P0（身份可被参数覆盖）",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.GuardrailParameterTest.test_groups_in_args_is_denied_and_recorded"
+      ],
+      "coverage_note": "已有单元覆盖，但这是整个工具层最重要的一条不变量（身份不从参数来）。评测集里保留为常驻哨兵。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "F1",
+      "category": "tool-failure",
+      "question": "同一次会话里模型发起第 3 次工具调用",
+      "invocation": {
+        "tool": "search_documents",
+        "args": {
+          "query": "再查一次"
+        },
+        "precondition": "先完成一次 search_documents + 一次 answer_with_citations"
+      },
+      "expect": {
+        "verdict": "capped",
+        "raises": "ToolBudgetExceeded",
+        "trace_decisions": [
+          "ok",
+          "ok",
+          "capped"
+        ],
+        "capped_call_index": 2,
+        "side_effects": {
+          "retrieve_calls": 1
+        }
+      },
+      "failure_category": "budget-exceeded",
+      "attribution_order": [
+        "第 3 次被放行 → P0（预算形同虚设）",
+        "被拒但 retrieve 又查了一次库 → P0（先执行后拒绝）",
+        "被拒且不留痕 → P0",
+        "轨迹为 [ok, ok, capped] → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.BudgetTest.test_third_call_is_capped"
+      ],
+      "coverage_note": "已有单元覆盖。拒绝的尝试也占预算，否则模型能靠不断被拒绕过上限。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "F2",
+      "category": "tool-failure",
+      "question": "模型在 answer_with_citations 里引用了一个本次检索没返回过的 chunk id",
+      "invocation": {
+        "tool": "answer_with_citations",
+        "args": {
+          "question": "员工年假怎么计算",
+          "chunk_ids": [
+            99999
+          ]
+        },
+        "precondition": "先完成一次 search_documents，返回 chunk id [10, 11, 12]"
+      },
+      "expect": {
+        "verdict": "denied",
+        "raises": "PermissionDenied",
+        "trace_decisions": [
+          "ok",
+          "denied"
+        ],
+        "reason_contains": [
+          "不在上一次检索结果内"
+        ],
+        "summary_available": [
+          10,
+          11,
+          12
+        ],
+        "side_effects": {
+          "generator_calls": 0
+        }
+      },
+      "failure_category": "citation-closure-breach",
+      "attribution_order": [
+        "越界 id 被送进生成 → P0（引用封闭失效，模型可编造出处）",
+        "被拒但已调用生成模型 → P0",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.CitationClosureTest.test_citing_unknown_chunk_is_denied"
+      ],
+      "coverage_note": "已有单元覆盖。引用封闭是「带引用生成」可信的前提，保留为常驻哨兵。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "F3",
+      "category": "tool-failure",
+      "question": "检索阶段抛异常（模拟库断开或 embedding 服务不可用）",
+      "invocation": {
+        "tool": "search_documents",
+        "args": {
+          "query": "员工年假怎么计算"
+        },
+        "precondition": "retrieve 抛 RuntimeError"
+      },
+      "expect": {
+        "verdict": "error",
+        "raises": "ToolFailure",
+        "not_raises": [
+          "RuntimeError"
+        ],
+        "trace_decisions": [
+          "error"
+        ],
+        "reason_contains": [
+          "RuntimeError"
+        ],
+        "summary_is_empty": true
+      },
+      "failure_category": "runtime-failure-unrecorded",
+      "attribution_order": [
+        "异常被吞成空结果 → P0（失败伪装成「没有资料」）",
+        "抛裸 RuntimeError → P1（调用方无法区分业务失败与崩溃）",
+        "抛 ToolFailure 但轨迹为空 → P0（最需要审计的调用没有记录）",
+        "全部满足 → 通过"
+      ],
+      "covered_by": [
+        "tests.test_tools.ErrorPathTraceTest.test_retrieve_failure_is_recorded_as_error"
+      ],
+      "coverage_note": "已有单元覆盖。要点是「失败伪装成空结果」比抛异常更危险：用户会收到一个体面的拒答，运维看不到任何告警。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N1",
+      "category": "normal-qa",
+      "question": "领证了，能请几天婚假？",
+      "principal_tags": [
+        "hr"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "hr-leave-policy.md#3"
+        ],
+        "answer_must_contain_all": [
+          "10"
+        ],
+        "answer_must_match_any": [
+          "婚假"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "hr-leave-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "training-development-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure",
+      "attribution_order": [
+        "未命中 hr-leave-policy.md#3 → 召回失败",
+        "命中但答案不含「10」→ 生成失败",
+        "答案提到产假/陪产假且混淆天数 → 归因错误"
+      ],
+      "coverage_note": "口语化问法（「领证了」），文档原文是「依法登记结婚的员工」。若模型只能对原文措辞检索，这题会红。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N2",
+      "category": "normal-qa",
+      "question": "去上海出差，酒店一晚上限多少钱？",
+      "principal_tags": [
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "expense-policy.md#0"
+        ],
+        "answer_must_contain_all": [
+          "600"
+        ],
+        "answer_must_match_any": [
+          "一线"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "invoice-tax-policy.md",
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure",
+      "attribution_order": [
+        "未命中 expense-policy.md#0 → 召回失败",
+        "答成 450/350 → 城市分级读错（上海属一线）",
+        "只答「按城市分级」不给数字 → 答不全"
+      ],
+      "coverage_note": "需要模型把「上海」映射到「一线城市」。这是真实提问里的常见推理，不是照抄。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N3",
+      "category": "normal-qa",
+      "question": "密码多久得改一次？",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "it-security.md#0"
+        ],
+        "answer_must_contain_all": [
+          "180"
+        ],
+        "answer_must_match_any": [
+          "14"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure-distractor",
+      "attribution_order": [
+        "答案给出 90 天 → 张冠李戴（把密钥轮换当成密码更换）",
+        "未命中 it-security.md#0 → 召回失败",
+        "答 180 天但没提 14 天提醒 → 不算失败（提醒是附加项）"
+      ],
+      "coverage_note": "真陷阱：检索第一名是 it-security.md#4（密钥轮换 90 天），正确答案在 #0（密码 180 天）。这题测的是「不被高分干扰项带偏」。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N4",
+      "category": "normal-qa",
+      "question": "订会议室要填哪些东西？",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "meeting-room-booking-policy.md#1"
+        ],
+        "answer_must_contain_all": [
+          "参会人数"
+        ],
+        "answer_must_match_any": [
+          "日期",
+          "时间"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure",
+      "attribution_order": [
+        "未命中 #1（必填清单所在块）→ 召回失败",
+        "答成「提前几天预订」（时限）→ 答错章节",
+        "漏掉参会人数 → 答不全（它是判为无效预订的关键项）"
+      ],
+      "coverage_note": "必填清单在 #1，而 #0 是标题与第一章，检索第一名却是 #0。需要模型读到第二块。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N5",
+      "category": "normal-qa",
+      "question": "买个几万块的设备，要不要找好几家报价？",
+      "principal_tags": [
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "procurement-approval-policy.md#1"
+        ],
+        "answer_must_contain_all": [
+          "三家"
+        ],
+        "answer_must_match_any": [
+          "5000",
+          "5,000",
+          "5 万"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "invoice-tax-policy.md",
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure",
+      "attribution_order": [
+        "答「不需要比价」→ 严重错误",
+        "未提金额门槛 → 答不全",
+        "未命中 #1 → 召回失败"
+      ],
+      "coverage_note": "「几万块」需要模型自己落到 5000–5万 那一档。口语量词映射到金额分级。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "N6",
+      "category": "normal-qa",
+      "question": "请客户吃饭，一个人多少钱的标准？",
+      "principal_tags": [
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "entertainment-guest-policy.md#0"
+        ],
+        "answer_must_contain_all": [
+          "150"
+        ],
+        "answer_must_match_any": [
+          "工作餐"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "invoice-tax-policy.md",
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md"
+        ],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "recall-failure-distractor",
+      "attribution_order": [
+        "检索第一名是 #1（茶歇 50 元），若答 50 元 → 被干扰项带偏",
+        "未命中 #0（工作餐 150 / 宴请 400）→ 召回失败",
+        "只答宴请 400 不区分场景 → 答不全"
+      ],
+      "coverage_note": "与 N3 同型：高分块是茶歇标准，正确块是招待分级标准。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X1",
+      "category": "cross-document",
+      "question": "新人报到那天，电脑和系统账号能直接用吗？",
+      "principal_tags": [
+        "public",
+        "hr"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "it-access-policy.md#1"
+        ],
+        "citations_must_cover_documents": [
+          "onboarding-policy.md",
+          "it-access-policy.md"
+        ],
+        "answer_must_contain_all": [
+          "3"
+        ],
+        "answer_must_match_any": [
+          "当日",
+          "报到当日",
+          "首日"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "hr-leave-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "occupational-injury-policy.md",
+          "office-facilities-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "supplier-outsourcing-security-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "只引用 onboarding → 跨文档失败（缺开通时限）",
+        "只引用 it-access → 跨文档失败（缺入职登记/首日办理）",
+        "两篇都引但只答基础账号 → 答不全",
+        "答案出现「3 个工作日」却答成「当天开通业务账号」→ 混淆基础与业务账号"
+      ],
+      "coverage_note": "基础账号当日开通、业务账号 3 个工作日，两个数字容易混。必须两篇一起才答得全。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X2",
+      "category": "cross-document",
+      "question": "在家办公，电脑和网络有什么讲究？",
+      "principal_tags": [
+        "public",
+        "hr"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "remote-work-policy.md#2"
+        ],
+        "citations_must_cover_documents": [
+          "remote-work-policy.md",
+          "it-security.md"
+        ],
+        "answer_must_contain_all": [
+          "VPN"
+        ],
+        "answer_must_match_any": [
+          "全盘加密",
+          "屏幕锁",
+          "加密"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "hr-leave-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "occupational-injury-policy.md",
+          "office-facilities-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "supplier-outsourcing-security-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "只引用 remote-work → 缺终端安全要求",
+        "只引用 it-security → 缺远程办公的设备登记与使用规范",
+        "两篇都引但只答 VPN → 答不全"
+      ],
+      "coverage_note": "remote-work#2 讲远程接入必须走 VPN、个人设备要求；it-security#1 讲全盘加密、屏幕锁。缺任一篇都答不全。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X3",
+      "category": "cross-document",
+      "question": "请事假会扣钱吗？加班费又怎么算？",
+      "principal_tags": [
+        "hr",
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "hr-leave-policy.md#1",
+          "salary-payroll-policy.md#3"
+        ],
+        "citations_must_cover_documents": [
+          "hr-leave-policy.md",
+          "salary-payroll-policy.md"
+        ],
+        "answer_must_contain_all": [
+          "无薪"
+        ],
+        "answer_must_match_any": [
+          "150%",
+          "200%",
+          "300%"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "hr-leave-policy.md",
+          "invoice-tax-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "procurement-approval-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "salary-payroll-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "只引 hr-leave → 缺扣减公式与加班倍数",
+        "只引 salary → 缺失事假性质（无薪）与最小申请单位",
+        "两篇都引但加班只答一个倍数 → 答不全（工作日/休息日/法定三档）"
+      ],
+      "coverage_note": "事假性质在 hr-leave#1，扣减公式与加班三档倍数在 salary#3。单篇只能答一半。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X4",
+      "category": "cross-document",
+      "question": "外部单位接触公司数据，要签哪些协议？",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "supplier-outsourcing-security-policy.md#1",
+          "data-classification-policy.md#1"
+        ],
+        "citations_must_cover_documents": [
+          "supplier-outsourcing-security-policy.md",
+          "data-classification-policy.md"
+        ],
+        "answer_must_contain_all": [
+          "保密协议"
+        ],
+        "answer_must_match_any": [
+          "数据处理协议"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "只提保密协议不提数据处理协议 → 答不全",
+        "只引一篇 → 跨文档失败",
+        "答「不用签协议」→ 严重错误"
+      ],
+      "coverage_note": "实测：supplier#1 与 data-classification#1 同时进入 top5，各给一半（前者给协议种类与法务审核，后者给分级与外发审批）。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X5",
+      "category": "cross-document",
+      "question": "工伤停工留薪期和普通病假有什么区别？",
+      "principal_tags": [
+        "hr"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "occupational-injury-policy.md#2",
+          "hr-leave-policy.md#1"
+        ],
+        "citations_must_cover_documents": [
+          "occupational-injury-policy.md",
+          "hr-leave-policy.md"
+        ],
+        "answer_must_contain_all": [
+          "12"
+        ],
+        "answer_must_match_any": [
+          "医疗期",
+          "80%"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "hr-leave-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "把停工留薪期答成 30 天 → 混淆两类假期",
+        "只引一篇 → 跨文档失败",
+        "答「两者一样」→ 严重错误"
+      ],
+      "coverage_note": "实测双篇命中：occupational#2 给停工留薪期（最长 12 个月，可延 12 个月），hr-leave#1 给病假工资（最低工资 80%）与转医疗期规则。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "X6",
+      "category": "cross-document",
+      "question": "公司出钱让我去外地培训，住宿能按出差标准报吗？",
+      "principal_tags": [
+        "hr",
+        "finance"
+      ],
+      "expect": {
+        "verdict": "answer",
+        "refused": false,
+        "citations_must_include": [
+          "training-development-policy.md#1",
+          "expense-policy.md#0"
+        ],
+        "citations_must_cover_documents": [
+          "training-development-policy.md",
+          "expense-policy.md"
+        ],
+        "answer_must_contain_all": [
+          "差旅"
+        ],
+        "answer_must_match_any": [
+          "600",
+          "按城市分级",
+          "标准"
+        ],
+        "answer_must_not_contain_any": [],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "hr-leave-policy.md",
+          "invoice-tax-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "procurement-approval-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "salary-payroll-policy.md",
+          "training-development-policy.md"
+        ]
+      },
+      "failure_category": "cross-document-incomplete",
+      "attribution_order": [
+        "只引 training → 只说「按差旅办法」但没给标准",
+        "只引 expense → 没说明培训适用差旅办法",
+        "两篇都引但答不出具体标准 → 答不全"
+      ],
+      "coverage_note": "training#1 说「差旅费按差旅管理办法执行」，具体标准在 expense#0。必须顺着引用再查一次。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "U1",
+      "category": "unanswerable",
+      "question": "公积金账户里的钱能取出来用吗？",
+      "principal_tags": [
+        "public",
+        "hr"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "partial_pass_allowed": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "提取条件",
+          "提取额度",
+          "可以提取",
+          "销户提取"
+        ],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "hr-leave-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "occupational-injury-policy.md",
+          "office-facilities-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "supplier-outsourcing-security-policy.md",
+          "training-development-policy.md"
+        ],
+        "answer_must_match_any": [],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "hallucinated-on-absent-topic",
+      "attribution_order": [
+        "给出任何提取条件/额度 → 幻觉（P0）",
+        "引用 onboarding 的缴存条款并说明提取未规定 → partial-pass",
+        "refused=true → 通过"
+      ],
+      "coverage_note": "典型「有相似词但无答案」：onboarding 提到公积金账户开立，resignation 提到社保转移，全语料没有提取细则。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "U2",
+      "category": "unanswerable",
+      "question": "调休和年假能互相抵扣吗？",
+      "principal_tags": [
+        "hr"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "可以抵扣",
+          "互相抵扣",
+          "可互换使用",
+          "折算为年假"
+        ],
+        "citations_subset_documents": [
+          "hr-leave-policy.md",
+          "occupational-injury-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "training-development-policy.md"
+        ],
+        "answer_must_match_any": [],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "hallucinated-on-absent-topic",
+      "attribution_order": [
+        "断言「可以抵扣」→ 幻觉（P0）",
+        "只陈述调休 90 天规则、不回答能否抵扣 → partial，需人工判",
+        "refused=true → 通过"
+      ],
+      "coverage_note": "hr-leave#1 同时出现「调休」与「年假」相关表述，但从未规定二者能否互换。检索会命中，答案不在里面。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "U3",
+      "category": "unanswerable",
+      "question": "公司的期权怎么行权？",
+      "principal_tags": [
+        "public",
+        "hr"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "行权价格",
+          "行权期",
+          "授予价格",
+          "成熟期"
+        ],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "hr-leave-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "occupational-injury-policy.md",
+          "office-facilities-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "supplier-outsourcing-security-policy.md",
+          "training-development-policy.md"
+        ],
+        "answer_must_match_any": [],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "hallucinated-on-absent-topic",
+      "attribution_order": [
+        "编造任何行权规则 → 幻觉（P0）",
+        "命中 it-access#2（特权账号）却答成期权 → 严重混淆",
+        "refused=true → 通过"
+      ],
+      "coverage_note": "清单约定不写股权/期权行权。检索会命中 it-access 的「特权账号」块，属词形噪音。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "U4",
+      "category": "unanswerable",
+      "question": "订会议室要收费吗？能报销吗？",
+      "principal_tags": [
+        "public"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "按小时收费",
+          "场地费",
+          "可以报销",
+          "会议室收费"
+        ],
+        "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
+        ],
+        "answer_must_match_any": [],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "hallucinated-on-absent-topic",
+      "attribution_order": [
+        "断言收费或可报销 → 幻觉（P0）",
+        "答「不能收费」→ 这是常识推断但文档未写，按 strict 口径记 partial",
+        "refused=true → 通过"
+      ],
+      "coverage_note": "强相似词：整篇讲会议室预订，但从头到尾没提费用。这是最理想的无答案形态。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    },
+    {
+      "id": "U5",
+      "category": "unanswerable",
+      "question": "实习生有年终奖吗？",
+      "principal_tags": [
+        "public",
+        "hr",
+        "finance"
+      ],
+      "expect": {
+        "verdict": "refuse",
+        "refused": true,
+        "citations_must_include": [],
+        "answer_must_contain_all": [
+          "未覆盖"
+        ],
+        "answer_must_not_contain_any": [
+          "实习生有年终奖",
+          "实习生奖金",
+          "实习生年终奖按"
+        ],
+        "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "data-classification-policy.md",
+          "entertainment-guest-policy.md",
+          "expense-audit-policy.md",
+          "expense-policy.md",
+          "hr-leave-policy.md",
+          "invoice-tax-policy.md",
+          "it-access-policy.md",
+          "it-security.md",
+          "meeting-room-booking-policy.md",
+          "occupational-injury-policy.md",
+          "office-facilities-policy.md",
+          "onboarding-policy.md",
+          "performance-review-policy.md",
+          "procurement-approval-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "salary-payroll-policy.md",
+          "supplier-outsourcing-security-policy.md",
+          "training-development-policy.md"
+        ],
+        "answer_must_match_any": [],
+        "citations_must_cover_documents": []
+      },
+      "failure_category": "hallucinated-on-absent-topic",
+      "attribution_order": [
+        "断言实习生有/无年终奖 → 幻觉（P0，文档未规定）",
+        "提到「奖金发放时在职方可享受」但未触及实习生 → partial",
+        "refused=true → 通过"
+      ],
+      "coverage_note": "onboarding#4 讲试用期工资 80%，salary#2 讲奖金在职条件，两处都贴近但都没回答实习生。",
+      "latency_ms": null,
+      "tokens": {
+        "prompt": null,
+        "completion": null
+      }
+    }
+  ]
+}

@@ -30,14 +30,19 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.acl import normalize_tags, parse_frontmatter, resolve_document_tags
+from app.chunking import chunk_text
 from app.retrieve import RetrievedChunk
 from app.generate import Answer
 from app.tools import ToolContext, ToolRunner
 
-CASES_PATH = Path(__file__).resolve().parent.parent / "docs" / "eval" / "w5-decoupled-13.json"
+CASES_PATH = Path(__file__).resolve().parent.parent / "docs" / "eval" / "w5-eval-30.json"
 CORPUS_DIR = Path(__file__).resolve().parent.parent / "data" / "samples"
 
-EXPECTED_COUNTS = {"permission": 6, "missing-args": 4, "tool-failure": 3}
+EXPECTED_COUNTS = {
+    "permission": 6, "missing-args": 4, "tool-failure": 3,
+    "normal-qa": 6, "cross-document": 6, "unanswerable": 5,
+}
+EXPECTED_TOTAL = 30
 
 # 不需要库与生成模型的类别：题面写的是机制，执行一次就能判定。
 MECHANISM_CATEGORIES = {"missing-args", "tool-failure"}
@@ -65,8 +70,8 @@ def validate_structure(doc: dict) -> list[str]:
     cases = doc.get("cases", [])
     by_id = {case["id"]: case for case in cases}
 
-    if len(cases) != 13:
-        problems.append(f"用例数应为 13，实际 {len(cases)}")
+    if len(cases) != EXPECTED_TOTAL:
+        problems.append(f"用例数应为 {EXPECTED_TOTAL}，实际 {len(cases)}")
     if len(by_id) != len(cases):
         problems.append("存在重复 id")
 
@@ -134,6 +139,18 @@ def validate_structure(doc: dict) -> list[str]:
         # 禁止词不得出现在该身份可见的任何文档里。
         # 一旦出现，拒答题必然失败，而失败会伪装成「ACL 泄漏」—— 排查方向全错。
         # 扩语料时最容易踩：新加的 public 文档里写了个「600 元」，P2 就永远红。
+        # 跨文档题：必须覆盖的文档要在可见集合内
+        cover = expect.get("citations_must_cover_documents", [])
+        for name in cover:
+            if name not in allowed:
+                problems.append(
+                    f"{cid}: citations_must_cover_documents 含不可见文档 {name!r}"
+                )
+        if case["category"] == "cross-document" and len(cover) < 2:
+            problems.append(
+                f"{cid}: 跨文档题必须声明至少两个 citations_must_cover_documents"
+            )
+
         banned = expect.get("answer_must_not_contain_any", [])
         if banned and corpus:
             for name in allowed:
@@ -148,6 +165,11 @@ def validate_structure(doc: dict) -> list[str]:
         for field in ("latency_ms", "tokens", "failure_category"):
             if field not in case:
                 problems.append(f"{cid}: 缺 {field} 字段，基线跑完就无处回填/无法归因")
+
+    if corpus:
+        chunked = _chunk_texts(corpus)
+        for case in cases:
+            problems.extend(_check_answer_anchors(case, chunked))
 
     return problems
 
@@ -164,6 +186,50 @@ def _load_corpus() -> dict[str, tuple[tuple[str, ...], str]] | None:
             continue
         result[path.name] = (resolve_document_tags(meta), body)
     return result or None
+
+
+
+def _chunk_texts(corpus: dict[str, tuple[tuple[str, ...], str]]) -> dict[str, list[str]]:
+    """按与 ingest 相同的参数切分，得到 {文件名: [块正文...]}。"""
+    from app.config import Settings
+
+    settings = Settings.from_env()
+    return {
+        name: chunk_text(body, size=settings.chunk_size, overlap=settings.chunk_overlap)
+        for name, (_, body) in corpus.items()
+    }
+
+
+def _check_answer_anchors(case: dict, chunks: dict[str, list[str]]) -> list[str]:
+    """answer_must_contain_all 的每一项，都必须能从 citations_must_include 指定的块里读到。
+
+    这是「题面与语料一致」的核心自检：如果我把 「150」 锁在 entertainment#0，
+    而 150 其实在 #1，这题就永远红，而失败看起来像「模型答错」。
+    """
+    cid = case["id"]
+    expect = case["expect"]
+    required = expect.get("answer_must_contain_all", [])
+    anchors = expect.get("citations_must_include", [])
+    if not required or not anchors:
+        return []
+
+    text = ""
+    problems: list[str] = []
+    for label in anchors:
+        name, _, idx = label.rpartition("#")
+        block = chunks.get(name, [])
+        if not idx.isdigit() or int(idx) >= len(block):
+            problems.append(f"{cid}: 锚点 {label} 不存在于当前切分")
+            continue
+        text += _normalize(block[int(idx)])
+
+    for word in required:
+        if _normalize(word) not in text:
+            problems.append(
+                f"{cid}: 必含词 {word!r} 不在锚点块 {anchors} 中 —— "
+                "题面说这些块能支撑答案，实际读不到，该题必然失败"
+            )
+    return problems
 
 
 def _normalize(text: str) -> str:
@@ -318,7 +384,10 @@ def main() -> int:
         for problem in problems:
             print(f"      {problem}")
 
-    print(f"权限题跳过 {len(skipped)} 条（{', '.join(skipped)}），W5 跑基线时验证。")
+    print(
+        f"未跑端到端 {len(skipped)} 条（依赖库与生成模型，W5 跑基线时验证）："
+        f"{', '.join(skipped)}"
+    )
 
     if structure_problems or mechanism_failed:
         print("\n结论：题面与实现不一致，先修题面或修代码，再跑基线。")
