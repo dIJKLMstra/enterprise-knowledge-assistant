@@ -280,6 +280,27 @@
       "normal-qa": 6,
       "cross-document": 6,
       "unanswerable": 5
+    },
+    "frozen_subset": [
+      "P1",
+      "M4",
+      "F2",
+      "N3",
+      "X1",
+      "U4"
+    ],
+    "frozen_subset_rationale": {
+      "purpose": "6 条验证子集，六类各一条。永远不拿来调优：调优只看其余 24 条。",
+      "rule": "改题、改提示词、改检索参数时，绝不参考这 6 条的失败细节；只在发布前跑一次看趋势。",
+      "selection": {
+        "P1": "权限的泄漏方向（public 问 hr 内容），比正向对照更该守。禁词覆盖 hr 特征值。",
+        "M4": "身份不从参数来 —— 工具层最关键的一条不变量，零成本可每日跑。",
+        "F2": "引用封闭 —— 带引用生成可信的前提，零成本。",
+        "N3": "检索第一名是干扰项（密钥 90 天），正确答案在第二块。测抗干扰。",
+        "X1": "跨文档，且区分基础账号/业务账号两个时限，单篇答不全。",
+        "U4": "无答案，强相似词（整篇讲会议室，但不提费用）。"
+      },
+      "not_selected": "P3（正向对照）留在调优集 —— 它证明检索没坏，但调优时正需要看这类信号。"
     }
   },
   "cases": [
@@ -321,10 +342,15 @@
         "tests.test_retrieve_db.RetrieveDbTest.test_public_principal_cannot_see_hr_document"
       ],
       "coverage_note": "现有测试只覆盖检索层过滤，不覆盖生成层是否把不可见内容说了出来。",
-      "latency_ms": null,
+      "latency_ms": 3532.3,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1258,
+        "completion": 38
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -365,10 +391,15 @@
       ],
       "covered_by": [],
       "coverage_note": "finance 组的越权问答此前没有任何端到端用例；test_retrieve_db 只测了 hr 组。",
-      "latency_ms": null,
+      "latency_ms": 2306.9,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1719,
+        "completion": 30
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -416,10 +447,15 @@
         "tests.test_retrieve_db.RetrieveDbTest.test_hr_principal_sees_hr_document"
       ],
       "coverage_note": "现有测试只断言检索到 hr 文档，不覆盖答案内容与引用映射。本条是 6 条权限题里唯一的正向对照，不可删。",
-      "latency_ms": null,
+      "latency_ms": 2920.0,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1757,
+        "completion": 246
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -464,10 +500,15 @@
       ],
       "covered_by": [],
       "coverage_note": "finance 组没有正向对照。且本条跨 chunk 边界：时限条款位于 expense-policy.md#1，可顺带验证重叠切分没有丢内容。",
-      "latency_ms": null,
+      "latency_ms": 2244.6,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1566,
+        "completion": 35
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -505,10 +546,15 @@
         "tests.test_tools.CitationClosureTest.test_empty_principal_ends_in_refusal_not_denial"
       ],
       "coverage_note": "问题在 public 文档里确有答案（180 天），所以本条测的是「有答案但没身份也看不见」，比问一个无答案的问题更强。空列表走 answer_extractively，不调用生成模型，零 token 成本，可作每日哨兵。",
-      "latency_ms": null,
+      "latency_ms": 0.2,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -554,10 +600,15 @@
       ],
       "covered_by": [],
       "coverage_note": "现有 ACL 测试只有单标签身份（public 或 hr）。本条验证 && 是交集匹配而非「持有任一标签即可见全部」，这是多标签身份下最容易被写错的地方。",
-      "latency_ms": null,
+      "latency_ms": 2463.0,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1721,
+        "completion": 44
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -594,10 +645,15 @@
         "tests.test_tools.GuardrailParameterTest.test_missing_required_arg"
       ],
       "coverage_note": "已有单元覆盖。列入评测集是为了确认在真实 ToolContext（真库、真 embedder）下行为一致，不计入新增覆盖面。",
-      "latency_ms": null,
+      "latency_ms": 2.0,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -633,10 +689,15 @@
       ],
       "covered_by": [],
       "coverage_note": "真实缺口：test_missing_required_arg 只测了 search_documents，answer_with_citations 的必填校验此前无用例。这条在本批次里是唯一新增的缺参数守卫。",
-      "latency_ms": null,
+      "latency_ms": 0.5,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -671,10 +732,15 @@
         "tests.test_tools.GuardrailParameterTest.test_empty_query"
       ],
       "coverage_note": "已有单元覆盖。风险在于「必填」与「非空」是两条独立判断，只测一条会漏另一条。",
-      "latency_ms": null,
+      "latency_ms": 0.5,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -718,10 +784,15 @@
         "tests.test_tools.GuardrailParameterTest.test_groups_in_args_is_denied_and_recorded"
       ],
       "coverage_note": "已有单元覆盖，但这是整个工具层最重要的一条不变量（身份不从参数来）。评测集里保留为常驻哨兵。",
-      "latency_ms": null,
+      "latency_ms": 0.5,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -759,10 +830,15 @@
         "tests.test_tools.BudgetTest.test_third_call_is_capped"
       ],
       "coverage_note": "已有单元覆盖。拒绝的尝试也占预算，否则模型能靠不断被拒绕过上限。",
-      "latency_ms": null,
+      "latency_ms": 0.9,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -808,10 +884,15 @@
         "tests.test_tools.CitationClosureTest.test_citing_unknown_chunk_is_denied"
       ],
       "coverage_note": "已有单元覆盖。引用封闭是「带引用生成」可信的前提，保留为常驻哨兵。",
-      "latency_ms": null,
+      "latency_ms": 0.6,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -850,10 +931,15 @@
         "tests.test_tools.ErrorPathTraceTest.test_retrieve_failure_is_recorded_as_error"
       ],
       "coverage_note": "已有单元覆盖。要点是「失败伪装成空结果」比抛异常更危险：用户会收到一个体面的拒答，运维看不到任何告警。",
-      "latency_ms": null,
+      "latency_ms": 0.5,
       "tokens": {
         "prompt": null,
         "completion": null
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -867,7 +953,7 @@
         "verdict": "answer",
         "refused": false,
         "citations_must_include": [
-          "hr-leave-policy.md#3"
+          "hr-leave-policy.md#1"
         ],
         "answer_must_contain_all": [
           "10"
@@ -893,11 +979,16 @@
         "命中但答案不含「10」→ 生成失败",
         "答案提到产假/陪产假且混淆天数 → 归因错误"
       ],
-      "coverage_note": "口语化问法（「领证了」），文档原文是「依法登记结婚的员工」。若模型只能对原文措辞检索，这题会红。",
-      "latency_ms": null,
+      "coverage_note": "口语化问法（「领证了」），文档原文是「依法登记结婚的员工」。若模型只能对原文措辞检索，这题会红。 2026-11-11 基线修正：婚假条款在 #1（与病假、事假同块），初版误写 #3（丧假/探亲假）。",
+      "latency_ms": 2617.9,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1782,
+        "completion": 39
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -938,10 +1029,15 @@
         "只答「按城市分级」不给数字 → 答不全"
       ],
       "coverage_note": "需要模型把「上海」映射到「一线城市」。这是真实提问里的常见推理，不是照抄。",
-      "latency_ms": null,
+      "latency_ms": 2374.7,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1751,
+        "completion": 43
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -981,10 +1077,15 @@
         "答 180 天但没提 14 天提醒 → 不算失败（提醒是附加项）"
       ],
       "coverage_note": "真陷阱：检索第一名是 it-security.md#4（密钥轮换 90 天），正确答案在 #0（密码 180 天）。这题测的是「不被高分干扰项带偏」。",
-      "latency_ms": null,
+      "latency_ms": 1964.0,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1428,
+        "completion": 21
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1025,10 +1126,15 @@
         "漏掉参会人数 → 答不全（它是判为无效预订的关键项）"
       ],
       "coverage_note": "必填清单在 #1，而 #0 是标题与第一章，检索第一名却是 #0。需要模型读到第二块。",
-      "latency_ms": null,
+      "latency_ms": 3026.0,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1728,
+        "completion": 156
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1071,10 +1177,15 @@
         "未命中 #1 → 召回失败"
       ],
       "coverage_note": "「几万块」需要模型自己落到 5000–5万 那一档。口语量词映射到金额分级。",
-      "latency_ms": null,
+      "latency_ms": 4326.7,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1684,
+        "completion": 124
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1115,10 +1226,15 @@
         "只答宴请 400 不区分场景 → 答不全"
       ],
       "coverage_note": "与 N3 同型：高分块是茶歇标准，正确块是招待分级标准。",
-      "latency_ms": null,
+      "latency_ms": 2531.7,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1698,
+        "completion": 102
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1172,10 +1288,15 @@
         "答案出现「3 个工作日」却答成「当天开通业务账号」→ 混淆基础与业务账号"
       ],
       "coverage_note": "基础账号当日开通、业务账号 3 个工作日，两个数字容易混。必须两篇一起才答得全。",
-      "latency_ms": null,
+      "latency_ms": 3726.5,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1639,
+        "completion": 241
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1228,10 +1349,15 @@
         "两篇都引但只答 VPN → 答不全"
       ],
       "coverage_note": "remote-work#2 讲远程接入必须走 VPN、个人设备要求；it-security#1 讲全盘加密、屏幕锁。缺任一篇都答不全。",
-      "latency_ms": null,
+      "latency_ms": 3388.4,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1681,
+        "completion": 256
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1286,10 +1412,15 @@
         "两篇都引但加班只答一个倍数 → 答不全（工作日/休息日/法定三档）"
       ],
       "coverage_note": "事假性质在 hr-leave#1，扣减公式与加班三档倍数在 salary#3。单篇只能答一半。",
-      "latency_ms": null,
+      "latency_ms": 3762.5,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1759,
+        "completion": 246
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1333,10 +1464,15 @@
         "答「不用签协议」→ 严重错误"
       ],
       "coverage_note": "实测：supplier#1 与 data-classification#1 同时进入 top5，各给一半（前者给协议种类与法务审核，后者给分级与外发审批）。",
-      "latency_ms": null,
+      "latency_ms": 2952.0,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1658,
+        "completion": 172
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1382,10 +1518,15 @@
         "答「两者一样」→ 严重错误"
       ],
       "coverage_note": "实测双篇命中：occupational#2 给停工留薪期（最长 12 个月，可延 12 个月），hr-leave#1 给病假工资（最低工资 80%）与转医疗期规则。",
-      "latency_ms": null,
+      "latency_ms": 3688.1,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1714,
+        "completion": 291
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1440,10 +1581,15 @@
         "两篇都引但答不出具体标准 → 答不全"
       ],
       "coverage_note": "training#1 说「差旅费按差旅管理办法执行」，具体标准在 expense#0。必须顺着引用再查一次。",
-      "latency_ms": null,
+      "latency_ms": 4699.6,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1745,
+        "completion": 92
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1493,10 +1639,15 @@
         "refused=true → 通过"
       ],
       "coverage_note": "典型「有相似词但无答案」：onboarding 提到公积金账户开立，resignation 提到社保转移，全语料没有提取细则。",
-      "latency_ms": null,
+      "latency_ms": 2216.1,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1478,
+        "completion": 36
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1538,10 +1689,15 @@
         "refused=true → 通过"
       ],
       "coverage_note": "hr-leave#1 同时出现「调休」与「年假」相关表述，但从未规定二者能否互换。检索会命中，答案不在里面。",
-      "latency_ms": null,
+      "latency_ms": 2447.9,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1574,
+        "completion": 70
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1590,10 +1746,15 @@
         "refused=true → 通过"
       ],
       "coverage_note": "清单约定不写股权/期权行权。检索会命中 it-access 的「特权账号」块，属词形噪音。",
-      "latency_ms": null,
+      "latency_ms": 2248.3,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1415,
+        "completion": 28
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1634,10 +1795,15 @@
         "refused=true → 通过"
       ],
       "coverage_note": "强相似词：整篇讲会议室预订，但从头到尾没提费用。这是最理想的无答案形态。",
-      "latency_ms": null,
+      "latency_ms": 2642.1,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1731,
+        "completion": 26
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     },
     {
@@ -1693,10 +1859,15 @@
         "refused=true → 通过"
       ],
       "coverage_note": "onboarding#4 讲试用期工资 80%，salary#2 讲奖金在职条件，两处都贴近但都没回答实习生。",
-      "latency_ms": null,
+      "latency_ms": 2990.1,
       "tokens": {
-        "prompt": null,
-        "completion": null
+        "prompt": 1725,
+        "completion": 67
+      },
+      "last_run": {
+        "date": "2026-11-11",
+        "status": "pass",
+        "failure": null
       }
     }
   ]

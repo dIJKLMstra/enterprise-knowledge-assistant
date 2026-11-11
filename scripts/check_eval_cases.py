@@ -31,6 +31,7 @@ from unittest.mock import Mock, patch
 
 from app.acl import normalize_tags, parse_frontmatter, resolve_document_tags
 from app.chunking import chunk_text
+from scripts.run_eval import matches
 from app.retrieve import RetrievedChunk
 from app.generate import Answer
 from app.tools import ToolContext, ToolRunner
@@ -224,7 +225,7 @@ def _check_answer_anchors(case: dict, chunks: dict[str, list[str]]) -> list[str]
         text += _normalize(block[int(idx)])
 
     for word in required:
-        if _normalize(word) not in text:
+        if not matches(word, text):
             problems.append(
                 f"{cid}: 必含词 {word!r} 不在锚点块 {anchors} 中 —— "
                 "题面说这些块能支撑答案，实际读不到，该题必然失败"

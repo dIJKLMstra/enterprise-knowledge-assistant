@@ -37,7 +37,7 @@ app/
 sql/schema.sql  documents / chunks（含向量与切分参数）
 data/samples/   样例文档
 docs/adr/       技术决策记录（0001–0005）
-scripts/        探针、库状态检查、权限用例清点与变异验证、轨迹演示
+scripts/        探针、库状态检查、语料统计、权限用例清点与变异验证、评测 runner、轨迹演示
 docs/evidence/  清点/变异/轨迹演示的真实运行日志
 tests/          单元测试（无需数据库/无需模型）+ 集成测试（默认跳过）
 ```

@@ -216,7 +216,11 @@ def answer_with_llm(
     answer.citations = citations
     answer.invalid_refs = invalid
     answer.cited_indexes = cited
-    answer.refused = not citations and is_refusal(answer.text)
+    # 拒答口径以文本为准，不看有没有引用。
+    # 原来的 `not citations and is_refusal(...)` 会把「拒答 + 诚实标注相关片段」误判成
+    # 作答：模型说「现有资料未覆盖年假规则，只找到离职补偿那条[1]」，明明拒答了主题，
+    # 却因为 citations 非空而 refused=False，被上游记成「该拒答却作答」。P6 基线实测踩到。
+    answer.refused = is_refusal(answer.text)
     # 给了结论却一个合法引用都没有，且不是拒答 → 无依据，调用方必须显式呈现
     answer.unsupported = not citations and not answer.refused
     return answer

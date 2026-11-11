@@ -136,6 +136,20 @@ class RefusalDetectionTest(unittest.TestCase):
         self.assertFalse(answer.unsupported)
         self.assertEqual(answer.citations, [])
 
+    def test_refusal_with_background_citation_is_still_refusal(self):
+        """拒答时说「只找到相关但不是答案的那条[1]」仍算拒答。
+
+        P6 基线实测：模型回答「现有资料未覆盖年假规则，只提到离职补偿[1]」，
+        旧逻辑因为 citations 非空而判成作答。拒答与「顺带标注依据」不矛盾。
+        """
+        generator = unittest.mock.Mock()
+        generator.complete.return_value = Answer(
+            text="现有资料未覆盖年假计算规则。给定片段只提到离职补偿[1]。", model="m"
+        )
+        answer = answer_with_llm("年假怎么算？", [_chunk(0)], generator)
+        self.assertTrue(answer.refused)
+        self.assertFalse(answer.unsupported)
+
     def test_answer_without_citation_is_unsupported(self):
         generator = unittest.mock.Mock()
         generator.complete.return_value = Answer(

@@ -345,28 +345,40 @@ U1 提到公积金账户开立、`resignation` 提到社保转移，但全语料
 会去打真实检索）、生成器返回 `Mock` 导致正则炸掉。这正说明「题面 vs 实现」
 这一层需要机器校验，而不是靠出题时的记忆。
 
-## 十三、怎么跑基线（下一步）
+## 十三、跑基线（runner 已就位）
 
-需要：pgvector 起库（`docker compose up -d`）、`data/samples` 已入库、
-`.env` 里的 `DEEPSEEK_API_KEY` 有效。
+需要：pgvector 起库、`data/samples` 已入库、`.env` 里的 `DEEPSEEK_API_KEY` 有效。
 
 ```bash
 # 1. 库内实际行数（2026-11-11 复核：documents=20 chunks=140 vector(1024)）
 .venv/bin/python -m scripts.check_db
 
-# 2. 题面与实现仍一致
+# 2. 题面自洽（结构、锚点、ACL、禁词、机制题）
 .venv/bin/python -m scripts.check_eval_cases
 
-# 3. 端到端基线（尚未实现自动化 runner；目前 23 条靠 app.ask 手工跑）
-#    下一个要写的代码：按 JSON 跑完 23 条并回填 latency_ms / tokens 的 runner。
+# 3. 跑基线并回填 latency_ms / tokens
+.venv/bin/python -m scripts.run_eval --write
+
+# 4. 发布前只跑冻结子集
+.venv/bin/python -m scripts.run_eval --subset frozen
 ```
 
-`P1` `P2` `P3` `P4` `P6` 走真实生成，会消耗 token；`P5` 与 `M1–M4` `F1–F3`
-不调用生成模型，零 token 成本。
+`scripts/run_eval.py` 直接读本目录的 JSON，按条跑完、判定、回填，不用手工抄数字。
+7 条机制题走 fake 依赖（零成本），其余 23 条走真实检索 + 生成。
 
-每跑一条，把 `latency_ms` 与 `tokens.prompt` / `tokens.completion` 填回 JSON。
-延迟取**单次**观测值，先不做重复采样；等 30 条齐了再决定要不要跑 3 次取中位数。
-现在是 140 个 chunk，延迟仍以模型往返为主，不要拿它做容量规划。
+判定五类分开记（`越权 / 幻觉 / 召回 / 内容 / 拒答`），优先级即归因顺序：
+先查越权，再查幻觉，再查方向（该答/该拒），最后查召回与内容。
+理由是一条答案可能同时「引用了不该看的文档」和「答得对」—— 前者必须优先暴露。
+
+**第 1 次基线（2026-11-11）：30/30 通过**，详见 `docs/eval/baseline-2026-11-11.md`。
+那次 30/30 之前先跑出过 11/13 与 15/17，修掉三个缺陷才全绿：
+
+- `refused` 判定过严（拒答时顺带引用背景会被记成作答）—— 改了 `app/generate.py`
+- 中文否定让禁止词误伤（「不可以提取」含「可以提取」）—— runner 加否定排除
+- N1 的锚点写错（婚假在 `#1`，写成 `#3`）
+
+延迟取**单次**观测值，不做重复采样。140 chunk 下延迟几乎全是模型往返
+（中位 2642 ms），不要拿它做容量规划。
 
 ## 十四、已知盲区（不要等人问才说）
 
