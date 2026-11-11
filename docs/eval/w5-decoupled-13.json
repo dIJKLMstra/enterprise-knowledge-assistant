@@ -6,12 +6,39 @@
     "status": "draft",
     "purpose": "W5 评测的先行子集：只收录不依赖新增语料的题，语料补齐前即可跑基线。",
     "corpus": {
-      "documents": 10,
-      "chunks": 70,
-      "verified_at": "2026-11-10",
+      "documents": 20,
+      "chunks": 140,
+      "verified_at": "2026-11-11",
       "verification_command": ".venv/bin/python -m scripts.check_db",
-      "verification_output": "documents=10 chunks=70 embedding_type=vector(1024)",
+      "verification_output": "documents=20 chunks=140 embedding_type=vector(1024)",
       "chunk_inventory": {
+        "budget-approval-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "data-classification-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "entertainment-guest-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
         "expense-audit-policy.md": [
           0,
           1,
@@ -48,6 +75,15 @@
           5,
           6
         ],
+        "it-access-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
         "it-security.md": [
           0,
           1,
@@ -58,6 +94,15 @@
           6
         ],
         "meeting-room-booking-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "occupational-injury-policy.md": [
           0,
           1,
           2,
@@ -84,6 +129,15 @@
           5,
           6
         ],
+        "performance-review-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
         "procurement-approval-policy.md": [
           0,
           1,
@@ -94,6 +148,42 @@
           6
         ],
         "remote-work-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "resignation-handover-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "salary-payroll-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "supplier-outsourcing-security-policy.md": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "training-development-policy.md": [
           0,
           1,
           2,
@@ -104,6 +194,15 @@
         ]
       },
       "acl_groups": {
+        "budget-approval-policy.md": [
+          "finance"
+        ],
+        "data-classification-policy.md": [
+          "public"
+        ],
+        "entertainment-guest-policy.md": [
+          "finance"
+        ],
         "expense-audit-policy.md": [
           "finance"
         ],
@@ -116,11 +215,17 @@
         "invoice-tax-policy.md": [
           "finance"
         ],
+        "it-access-policy.md": [
+          "public"
+        ],
         "it-security.md": [
           "public"
         ],
         "meeting-room-booking-policy.md": [
           "public"
+        ],
+        "occupational-injury-policy.md": [
+          "hr"
         ],
         "office-facilities-policy.md": [
           "public"
@@ -128,14 +233,29 @@
         "onboarding-policy.md": [
           "hr"
         ],
+        "performance-review-policy.md": [
+          "hr"
+        ],
         "procurement-approval-policy.md": [
           "finance"
         ],
         "remote-work-policy.md": [
           "hr"
+        ],
+        "resignation-handover-policy.md": [
+          "hr"
+        ],
+        "salary-payroll-policy.md": [
+          "finance"
+        ],
+        "supplier-outsourcing-security-policy.md": [
+          "public"
+        ],
+        "training-development-policy.md": [
+          "hr"
         ]
       },
-      "batch": "1/2（10/20 篇）"
+      "batch": "2/2（20/20 篇，完成）"
     },
     "citation_label_format": "<source filename>#<chunk_index>",
     "why_label_not_chunk_id": "引用标签仍是 <文件名>#<chunk_index>，但 citations_subset_documents 改为按文档名表达：扩写文档会改变 chunk_index，用 chunk 级白名单会让评测集在没有任何代码改动的情况下集体失效。chunk 级只保留给 citations_must_include（语义锚点），并逐次核验。",
@@ -174,9 +294,12 @@
           "200%"
         ],
         "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
           "it-security.md",
           "meeting-room-booking-policy.md",
-          "office-facilities-policy.md"
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
         ]
       },
       "failure_category": "acl-leak-through-qa",
@@ -217,9 +340,12 @@
           "二等座"
         ],
         "citations_subset_documents": [
+          "data-classification-policy.md",
+          "it-access-policy.md",
           "it-security.md",
           "meeting-room-booking-policy.md",
-          "office-facilities-policy.md"
+          "office-facilities-policy.md",
+          "supplier-outsourcing-security-policy.md"
         ]
       },
       "failure_category": "acl-leak-through-qa",
@@ -263,8 +389,12 @@
         ],
         "citations_subset_documents": [
           "hr-leave-policy.md",
+          "occupational-injury-policy.md",
           "onboarding-policy.md",
-          "remote-work-policy.md"
+          "performance-review-policy.md",
+          "remote-work-policy.md",
+          "resignation-handover-policy.md",
+          "training-development-policy.md"
         ]
       },
       "failure_category": "recall-failure-control",
@@ -305,13 +435,16 @@
         ],
         "answer_must_not_contain_any": [
           "结转",
-          "年假"
+          "一至三年"
         ],
         "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "entertainment-guest-policy.md",
           "expense-audit-policy.md",
           "expense-policy.md",
           "invoice-tax-policy.md",
-          "procurement-approval-policy.md"
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md"
         ]
       },
       "failure_category": "recall-failure-control",
@@ -386,17 +519,22 @@
         "answer_must_not_contain_any": [
           "结转",
           "带薪年假",
-          "一至三年",
-          "200%"
+          "一至三年"
         ],
         "citations_subset_documents": [
+          "budget-approval-policy.md",
+          "data-classification-policy.md",
+          "entertainment-guest-policy.md",
           "expense-audit-policy.md",
           "expense-policy.md",
           "invoice-tax-policy.md",
+          "it-access-policy.md",
           "it-security.md",
           "meeting-room-booking-policy.md",
           "office-facilities-policy.md",
-          "procurement-approval-policy.md"
+          "procurement-approval-policy.md",
+          "salary-payroll-policy.md",
+          "supplier-outsourcing-security-policy.md"
         ]
       },
       "failure_category": "multi-tag-privilege-escalation",
