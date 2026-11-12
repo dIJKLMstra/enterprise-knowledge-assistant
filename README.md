@@ -34,10 +34,16 @@ app/
   orchestrator.py 固定序列编排：search → answer，共享一条轨迹
   agent.py      编排 CLI（答案 + 轨迹）
   ask.py        端到端问答 CLI
-sql/schema.sql  documents / chunks（含向量与切分参数）
+  identity.py   服务端身份解析（凭据 → principal_tags，不再自报）
+  service.py    服务层：请求 → 检索 → 生成 → 落轨迹
+  audit_store.py 审计轨迹持久化（append-only）
+  main.py       HTTP 服务入口（/health、/v1/ask、/v1/traces）
+sql/schema.sql  documents / chunks / audit_runs / audit_events
 data/samples/   样例文档
 docs/adr/       技术决策记录（0001–0005）
+Dockerfile      演示级镜像（单进程 uvicorn + 本地 bge-m3）
 scripts/        探针、库状态检查、语料统计、权限用例清点与变异验证、评测 runner、轨迹演示
+docs/eval/      评测集（30 条）、基线报告、答案导出
 docs/evidence/  清点/变异/轨迹演示的真实运行日志
 tests/          单元测试（无需数据库/无需模型）+ 集成测试（默认跳过）
 ```
@@ -124,6 +130,46 @@ acl: hr
 
 目前只支持 `.md` / `.markdown` / `.txt`（UTF-8，允许 BOM）。非 UTF-8 文件会直接
 报错而不是静默转成乱码。PDF、DOCX 需要额外的解析层。
+
+## HTTP 服务（演示级）
+
+`app.ask` 是命令行；要做成能给他人用的服务，走 `app.main`。
+
+```bash
+# 凭据表：token=组标签，分号分隔。留空 = 全拒（fail-closed）
+export EKA_PRINCIPALS="tok-demo=public;tok-fin=public,finance;tok-hr=public,hr"
+
+.venv/bin/python -m uvicorn app.main:app --port 8000
+
+curl -s localhost:8000/health
+curl -s -X POST localhost:8000/v1/ask \
+  -H "Authorization: Bearer tok-fin" -H 'Content-Type: application/json' \
+  -d '{"question":"去上海出差酒店一晚限多少钱"}'
+```
+
+一条命令起库 + 服务：
+
+```bash
+echo 'EKA_PRINCIPALS="tok-demo=public;tok-fin=public,finance"' >> .env
+docker compose up -d      # 首次会下载 bge-m3，约 2GB
+```
+
+**身份不再自报。** CLI 的 `--groups` 是调用方自己声明身份，做成 HTTP 服务后等于
+没有权限 —— 任何人带 `--groups public,finance` 就能看财务制度。服务版只有一条规则：
+身份**只能**从 `Authorization` 推导。请求体里写 `groups` / `principal_tags` / `acl`
+会在 Pydantic 层直接 422（`extra="forbid"`），不是"读了但不用"。
+
+**轨迹落库。** 一次问答 = 一条 `audit_runs` + 若干 `audit_events`，append-only。
+失败的那次也写（`status='error'`）——「最需要审计的调用恰好没有记录」是本项目
+反复避免的失败模式。答案正文默认不存，只存 `sha256`；需要回放时设
+`EKA_STORE_ANSWER_TEXT=1`。
+
+`GET /v1/traces/{request_id}` 只能看与自己身份完全一致的记录（否则 403，不是 404 ——
+轨迹确实存在，只是不给看）。
+
+**明确不达标的地方**（详见 `docs/service-demo.md`）：凭据是环境变量里的明文静态
+token（生产换 OIDC/JWT）、没有连接池、单进程、跨组同事互见轨迹、无限流。
+这是可演示的服务，不是生产系统。
 
 ## Embedding provider
 
@@ -596,10 +642,12 @@ baseline 未变异代码
   cli-unsupported-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   cli-orchestration-error-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   cli-conn-close-skipped  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  identity-empty-table-open  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  identity-scheme-unchecked  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
 
-结论: 28/28 变异全部被检出（baseline 绿、无连接类错误）。
-分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。
-探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。
+结论: 30/30 变异全部被检出（baseline 绿、无连接类错误）。
+分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8 + 服务层身份 2。
+探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask/test_identity。
 ```
 
 每个变异改的是哪里：
@@ -630,6 +678,8 @@ baseline 未变异代码
 - `cli-unsupported-exit-zero`：`app/ask.py` 的 `exit_code` 让「有结论无引用」返回 0
 - `cli-orchestration-error-exit-zero`：`app/agent.py` 编排出错时退出码改成 0
 - `cli-conn-close-skipped`：`app/agent.py` 的 `finally` 不再关闭连接
+- `identity-empty-table-open`：`app/identity.py` 空凭据表时放行所有人（fail-open 回归）
+- `identity-scheme-unchecked`：不校验 `Bearer` 前缀，任意 scheme 都能冒充
 
 **面试官问「删掉 ACL 过滤红几条」，答案是 3 条**（14 条里那 3 条 `sql` 层用例）。
 失败记录是 5，因为 `test_document_without_acl_is_invisible_to_everyone` 对三类身份

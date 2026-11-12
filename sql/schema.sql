@@ -40,3 +40,51 @@ CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks (document_id);
 
 -- ACL 过滤是数组重叠（&&），GIN 是它的标准索引。
 CREATE INDEX IF NOT EXISTS documents_acl_tags_idx ON documents USING GIN (acl_tags);
+
+-- ---------- 服务层审计 ----------
+-- 一次问答 = 一条 run + 若干 event。事件是 append-only：不给 UPDATE/DELETE 接口。
+--
+-- answer_text 默认不存（存 sha256）。理由见 README「答案正文不入库、仅存哈希」：
+-- 答案里可能复述员工制度与客户信息，落盘等于把检索内容再复制一份到库里。
+-- 需要回放演示时用 EKA_STORE_ANSWER_TEXT=1 显式开启，代价是正文进入备份与日志。
+
+CREATE TABLE IF NOT EXISTS audit_runs (
+    id                BIGSERIAL PRIMARY KEY,
+    request_id        TEXT        NOT NULL UNIQUE,
+    principal_name    TEXT        NOT NULL,
+    principal_tags    TEXT[]      NOT NULL,
+    question          TEXT        NOT NULL,
+    -- ok | error：error 表示编排失败，此时 events 仍可能有部分记录
+    status            TEXT        NOT NULL,
+    error_message     TEXT,
+    answer_text       TEXT,
+    answer_sha256     TEXT,
+    answer_chars      INTEGER,
+    model             TEXT,
+    refused           BOOLEAN     NOT NULL DEFAULT false,
+    unsupported       BOOLEAN     NOT NULL DEFAULT false,
+    cited_chunk_ids   INTEGER[]   NOT NULL DEFAULT '{}',
+    latency_ms        DOUBLE PRECISION,
+    prompt_tokens     INTEGER,
+    completion_tokens INTEGER,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id         BIGSERIAL PRIMARY KEY,
+    run_id     BIGINT      NOT NULL REFERENCES audit_runs (id) ON DELETE CASCADE,
+    call_index INTEGER     NOT NULL,
+    tool       TEXT        NOT NULL,
+    decision   TEXT        NOT NULL,
+    reason     TEXT        NOT NULL,
+    -- 身份在同一 run 内不变，仍然冗余存一份：审计表要能独立回答
+    -- 「这次调用是谁发起的」，不能要求 join 才能判断。
+    principal_tags TEXT[]  NOT NULL,
+    -- 参数快照、chunk id、引用映射等。用 JSONB 而不是拆列：
+    -- 审计字段会随工具变化，拆列意味着每加一个字段就要迁移。
+    payload    JSONB       NOT NULL DEFAULT '{}',
+    elapsed_ms DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS audit_runs_created_at_idx ON audit_runs (created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_run_id_idx ON audit_events (run_id);

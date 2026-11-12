@@ -325,6 +325,10 @@ def main() -> int:
     parser.add_argument("--category", action="append", help="只跑指定类别，可重复")
     parser.add_argument("--write", action="store_true", help="把延迟/token 写回 JSON")
     parser.add_argument("--quiet", action="store_true", help="只打印失败用例")
+    parser.add_argument(
+        "--dump-answers", metavar="DIR",
+        help="把每条的问题、答案、引用、检索命中写成 Markdown，供人工复核"
+    )
     args = parser.parse_args()
 
     if not CASES_PATH.exists():
@@ -431,8 +435,54 @@ def main() -> int:
         )
         print(f"已回填 {len(outcomes)} 条的 latency_ms / tokens -> {CASES_PATH.relative_to(CASES_PATH.parent.parent.parent)}")
 
+    if args.dump_answers:
+        _dump_answers(outcomes, by_id, Path(args.dump_answers))
+
     failures = sum(1 for o in outcomes if o.status != "pass")
     return 1 if failures else 0
+
+
+def _dump_answers(outcomes: list[Outcome], by_id: dict, out_dir: Path) -> None:
+    """导出机器跑出来的原始答案，供人工复核。
+
+    为什么需要这个：自动判定只能看引用合规与关键词。判断「拒答理由对不对」
+    「答案是否真的回答了问题」必须人眼看。基线报告里 U1–U5 需要这种复核。
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lines = [
+        f"# 评测答案导出（{time.strftime('%Y-%m-%d %H:%M')}）",
+        "",
+        "自动判定见每条的状态行。以下正文未经编辑，供人工复核。",
+        "",
+    ]
+    for out in outcomes:
+        case = by_id[out.case_id]
+        expect = case["expect"]
+        lines += [
+            f"## {out.case_id} — {case['question']}",
+            "",
+            f"- 类别：`{case['category']}`　身份：`{','.join(case['principal_tags']) or '（无）'}`",
+            f"- 自动判定：**{out.status}**" + (f"（{out.failure}）" if out.failure else ""),
+            f"- 预期：{expect.get('verdict')}　必含：{expect.get('answer_must_contain_all') or '—'}",
+            f"- 延迟 {out.latency_ms:.0f} ms，token {out.prompt_tokens}/{out.completion_tokens}",
+            "",
+            "**答案原文**",
+            "",
+            "```",
+            out.answer_text or "（无答案文本）",
+            "```",
+            "",
+            f"**实际引用**：{out.cited or '（无）'}",
+            "",
+            f"**检索命中**：{out.retrieved or '（未检索）'}",
+            "",
+        ]
+        if out.detail:
+            lines += [f"**自动判定细节**：{out.detail}", ""]
+        lines += ["---", ""]
+    path = out_dir / f"answers-{time.strftime('%Y%m%d')}.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"答案已导出 -> {path}")
 
 
 if __name__ == "__main__":

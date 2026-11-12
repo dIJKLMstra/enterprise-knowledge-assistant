@@ -1,0 +1,16 @@
+# 镜像里只需要代码与语料；构建上下文越干净，COPY 层缓存越稳。
+.venv/
+.git/
+.gitignore
+.codewhale/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+docs/
+tests/
+*.log
+.DS_Store

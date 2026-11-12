@@ -1,14 +1,14 @@
-# 2026-11-09
+# 2026-11-12
 # 命令：EKA_TEST_DATABASE_URL=... ./scripts/mutate_check.sh
-# 变更：探针从 test_acl/test_tools 扩到 test_orchestrator/test_agent/test_ask，
-#       新增编排与 CLI 8 条变异，总数 20 -> 28。
+# 变更：新增服务层身份变异 2 条（空表放行、scheme 不校验），总数 28 -> 30。
+#       探针加上 tests.test_identity。
 
 变异验证（每次都在临时副本里进行，工作区不变）
 
 baseline 未变异代码
   exit=0  audit 失败 0 条  单测失败 0 条 ✓
 
-  empty-tags-default-to-public  红 10 条用例（audit 5 + 单测 5）✓ （exit=1）
+  empty-tags-default-to-public  红 11 条用例（audit 5 + 单测 6）✓ （exit=1）
   acl-sql  红 3 条用例（audit 3 + 单测 0）✓ （exit=1）
   citation-upper-bound  红 3 条用例（audit 2 + 单测 1）✓ （exit=1）
   refusal-anywhere  红 1 条用例（audit 1 + 单测 0）✓ （exit=1）
@@ -36,7 +36,9 @@ baseline 未变异代码
   cli-unsupported-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   cli-orchestration-error-exit-zero  红 2 条用例（audit 0 + 单测 2）✓ （exit=1）
   cli-conn-close-skipped  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  identity-empty-table-open  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
+  identity-scheme-unchecked  红 1 条用例（audit 0 + 单测 1）✓ （exit=1）
 
-结论: 28/28 变异全部被检出（baseline 绿、无连接类错误）。
-分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。
-探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。
+结论: 30/30 变异全部被检出（baseline 绿、无连接类错误）。
+分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8 + 服务层身份 2。
+探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask/test_identity。

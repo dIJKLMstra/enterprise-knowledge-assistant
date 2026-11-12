@@ -39,7 +39,7 @@ probe() {
   code_a=$?
   out_u="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m unittest \
     tests.test_acl tests.test_tools tests.test_orchestrator tests.test_agent \
-    tests.test_ask 2>&1)"
+    tests.test_ask tests.test_identity 2>&1)"
   code_u=$?
 
   local combined
@@ -358,11 +358,33 @@ try cli-conn-close-skipped \
         pass' \
   1
 
+# ---------- 服务层身份 ----------
+# 这一层是「不再自报身份」的全部依据。它错的时候不会有任何报错，
+# 只会安静地把不该看的数据给出去 —— 所以必须有变异证明测试不是空转。
+
+# 空凭据表放行所有人：配置漏了会变成「无认证服务」，而不是「谁都进不来」
+try identity-empty-table-open \
+  app/identity.py \
+  '    if not authorization:
+        raise IdentityError("缺少 Authorization 头")' \
+  '    if not table:
+        return Principal(name="anonymous", tags=("public",))
+    if not authorization:
+        raise IdentityError("缺少 Authorization 头")' \
+  1
+
+# 不校验 scheme：Basic / 任意前缀都能冒充 Bearer
+try identity-scheme-unchecked \
+  app/identity.py \
+  '    if scheme.lower() != "bearer" or not token.strip():' \
+  '    if not token.strip():' \
+  1
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "结论: ${TOTAL_MUTATIONS}/${TOTAL_MUTATIONS} 变异全部被检出（baseline 绿、无连接类错误）。"
-  echo "分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8。"
-  echo "探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask。"
+  echo "分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8 + 服务层身份 2。"
+  echo "探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask/test_identity。"
 else
   echo "结论: 有变异未被检出、或锚点失效、或环境异常，需要修正。" >&2
 fi

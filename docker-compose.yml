@@ -9,6 +9,52 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # 用 pg_isready 而不是连库查询：pgvector 镜像自带，且不依赖用户口令
+      test: ["CMD-SHELL", "pg_isready -U eka -d eka"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 容器内走服务名，不是 127.0.0.1
+      DATABASE_URL: postgresql://eka:eka@db:5432/eka
+
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-}
+      EMBEDDING_MAX_SEQ_LENGTH: ${EMBEDDING_MAX_SEQ_LENGTH:-1024}
+      CHUNK_SIZE: ${CHUNK_SIZE:-500}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-80}
+
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+
+      # 演示凭据：token=组标签，分号分隔。生产必须换成 OIDC/SSO，
+      # 见 app/identity.py 的模块注释。
+      # 默认值只是为了让 `docker compose up` 能立刻演示，且只给了 public：
+      # 想把 finance/hr 也演示出来，自己加 token，不要改默认值把权限放大。
+      EKA_PRINCIPALS: ${EKA_PRINCIPALS:-demo-token=public}
+
+      # 是否把答案正文写进 audit_runs.answer_text。默认关：只存 sha256。
+      # 演示需要回放时再开。
+      EKA_STORE_ANSWER_TEXT: ${EKA_STORE_ANSWER_TEXT:-0}
+
+      # 模型缓存挂载点，与 Dockerfile 的 HF_HOME 一致
+      HF_HOME: /models/hf
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
+    ports:
+      - "8000:8000"
+    volumes:
+      # 复用宿主已下载的 bge-m3，避免每次重建镜像都重新下 2GB。
+      # 目录不存在时 Docker 会建一个空卷，服务首次启动会自己下载。
+      - ${HF_CACHE_DIR:-~/.cache/huggingface}:/models/hf
 
 volumes:
   pgdata:
