@@ -83,6 +83,8 @@ def parse_principals_env(raw: str | None) -> dict[str, Principal]:
         token = token.strip()
         if not token:
             raise IdentityError(f"{PRINCIPALS_ENV} 条目 {entry!r} 的 token 为空")
+        if not token.isascii():
+            raise IdentityError("凭据必须使用 ASCII 字符")
         if token in table:
             raise IdentityError(f"{PRINCIPALS_ENV} 里 token {token!r} 重复定义")
         table[token] = Principal(
@@ -114,6 +116,8 @@ def resolve(authorization: str | None, table: dict[str, Principal] | None = None
         raise IdentityError("Authorization 头必须是 'Bearer <token>' 形式")
 
     candidate = token.strip()
+    if not candidate.isascii():
+        raise IdentityError("凭据无效")
     for known, principal in table.items():
         if hmac.compare_digest(known, candidate):
             return principal

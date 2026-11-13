@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS audit_runs (
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Existing rows have no reliable credential owner: leave NULL and deny HTTP access.
+-- Idempotent migration for databases created before credential-scoped traces.
+ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS credential_id TEXT;
+
 CREATE TABLE IF NOT EXISTS audit_events (
     id         BIGSERIAL PRIMARY KEY,
     run_id     BIGINT      NOT NULL REFERENCES audit_runs (id) ON DELETE CASCADE,

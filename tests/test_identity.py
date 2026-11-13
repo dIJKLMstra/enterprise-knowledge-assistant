@@ -107,5 +107,16 @@ class PrincipalTest(unittest.TestCase):
         self.assertEqual(Principal(name="x", tags=()).tags, ())
 
 
+class CredentialBoundaryRegressionTest(unittest.TestCase):
+    def test_non_ascii_configuration_is_rejected(self):
+        with self.assertRaises(IdentityError):
+            parse_principals_env('非ASCII=public')
+
+    def test_same_prefix_tokens_have_distinct_credential_ids(self):
+        table = parse_principals_env('same-alice=public;same-bob=public')
+        self.assertEqual(table['same-alice'].name, table['same-bob'].name)
+        self.assertNotEqual(table['same-alice'].credential_id, table['same-bob'].credential_id)
+
+
 if __name__ == "__main__":
     unittest.main()

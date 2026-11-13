@@ -159,6 +159,7 @@ class TraceIsolationTest(unittest.TestCase):
     def _run(self, tags=("public", "hr")):
         return {
             "request_id": "abc12345", "principal_tags": list(tags),
+            "credential_id": TABLE["tok-hr"].credential_id,
             "question": "q", "status": "ok", "events": [],
         }
 

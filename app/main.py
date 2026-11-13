@@ -214,12 +214,8 @@ def trace_route(
 ) -> dict:
     """取回轨迹。
 
-    **只允许查看与自己身份完全一致的问答**：轨迹里有问题原文与引用的 chunk，
-    跨身份可见等于把别人的检索结果泄露出去。所以比对 `principal_tags` 相等，
-    而不是只验凭据有效。
-
-    这不是完整的越权防护 —— 同组同事之间仍然互见。真实系统应按 user id 收窄；
-    本项目身份只到「组」这一级，故以此为止，并在此注明。
+    只允许发起凭据读取轨迹，以完整凭据指纹判定归属，不按组标签放行。
+    旧记录没有可信的凭据归属，拒绝通过 HTTP 读取，不回退到名称或组匹配。
     """
     deps = _deps()
     try:
@@ -233,8 +229,8 @@ def trace_route(
 
     if run is None:
         raise HTTPException(status_code=404, detail="轨迹不存在")
-    if tuple(run["principal_tags"]) != principal.tags:
+    if not principal.credential_id or run.get("credential_id") != principal.credential_id:
         # 403 而不是 404：轨迹确实存在，只是不给看。返回 404 会让运维
         # 排查时误以为记录丢了。
         raise HTTPException(status_code=403, detail="无权查看该轨迹")
-    return run
+    return {key: value for key, value in run.items() if key != "credential_id"}

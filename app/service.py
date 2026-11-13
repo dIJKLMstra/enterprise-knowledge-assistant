@@ -20,7 +20,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .audit_store import RunRecord, record
 from .generate import Answer
@@ -44,6 +44,14 @@ class AskRequest(BaseModel):
 
     question: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=5, ge=1, le=20)
+
+    @field_validator("question")
+    @classmethod
+    def question_without_nul(cls, value: str) -> str:
+        # PostgreSQL text/JSONB cannot store NUL.
+        if "\x00" in value:
+            raise ValueError("question 不能包含 NUL 字符")
+        return value
 
 
 @dataclass(frozen=True)
@@ -91,6 +99,7 @@ def answer(deps: Deps, principal: Principal, request: AskRequest) -> AnswerResul
             RunRecord(
                 request_id=request_id,
                 principal_name=principal.name,
+                credential_id=principal.credential_id or None,
                 principal_tags=principal.tags,
                 question=request.question,
                 status="error",
@@ -107,6 +116,7 @@ def answer(deps: Deps, principal: Principal, request: AskRequest) -> AnswerResul
         RunRecord(
             request_id=request_id,
             principal_name=principal.name,
+            credential_id=principal.credential_id or None,
             principal_tags=principal.tags,
             question=request.question,
             status="ok",
