@@ -21,6 +21,7 @@ from .config import Settings, default_model_for
 from .db import connect
 from .embedding import build_embedder
 from .generate import DeepSeekGenerator, GenerationError
+from .knowledge_loop import run_knowledge_loop, print_loop_step
 from .orchestrator import FIXED_SEQUENCE, OrchestrationError, run_fixed_sequence
 from .retrieve import describe
 from .tools import AuditEvent, ToolContext
@@ -59,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="以 JSON 打印完整轨迹（默认打印每步摘要）",
     )
+    parser.add_argument("--loop", action="store_true", help="让模型根据每轮结果自主选择下一步检索或回答")
     return parser
 
 
@@ -69,7 +71,7 @@ def _fail(message: str) -> int:
 
 def render_trace(events: tuple[AuditEvent, ...], *, as_json: bool = False) -> None:
     """打印轨迹。JSON 形态用于落盘/贴工单，摘要形态用于人工快速核对。"""
-    print("\n轨迹（" + " → ".join(FIXED_SEQUENCE) + "）:")
+    print("\n轨迹（" + " → ".join(e.tool for e in events) + "）:")
     if as_json:
         print(
             json.dumps(
@@ -140,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
         except GenerationError as exc:
             print(f"提示: {exc}，退到抽取式回答（--extractive 同效）", file=sys.stderr)
 
+    if args.loop and generator is None:
+        return _fail("--loop 需要有效的 DEEPSEEK_API_KEY，且不能使用 --extractive")
+
     top_k = args.top_k if args.top_k is not None else settings.top_k
     principal_tags = parse_principal(args.groups)
     try:
@@ -162,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
             f"身份: {list(principal_tags) or '（无）'}"
         )
         try:
-            result = run_fixed_sequence(ctx, question, top_k=top_k)
+            if args.loop:
+                result = run_knowledge_loop(ctx, question, top_k=top_k, on_step=print_loop_step)
+            else:
+                result = run_fixed_sequence(ctx, question, top_k=top_k)
         except OrchestrationError as exc:
             print(f"编排出错: {exc}", file=sys.stderr)
             render_trace(exc.events, as_json=args.trace)
