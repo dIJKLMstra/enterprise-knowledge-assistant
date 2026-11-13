@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 from dataclasses import dataclass
@@ -51,10 +52,11 @@ class IdentityError(RuntimeError):
 
 @dataclass(frozen=True)
 class Principal:
-    """一次请求的固定身份。名称仅用于日志，不参与权限判断。"""
+    """一次请求的固定身份。任务归属使用凭据指纹，名称用于日志。"""
 
     name: str
     tags: tuple[str, ...]
+    credential_id: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tags", normalize_tags(self.tags))
@@ -83,7 +85,11 @@ def parse_principals_env(raw: str | None) -> dict[str, Principal]:
             raise IdentityError(f"{PRINCIPALS_ENV} 条目 {entry!r} 的 token 为空")
         if token in table:
             raise IdentityError(f"{PRINCIPALS_ENV} 里 token {token!r} 重复定义")
-        table[token] = Principal(name=f"token:{token[:4]}…", tags=normalize_tags(tags))
+        table[token] = Principal(
+            name=f"token:{token[:4]}…",
+            tags=normalize_tags(tags),
+            credential_id=hashlib.sha256(token.encode()).hexdigest(),
+        )
     return table
 
 

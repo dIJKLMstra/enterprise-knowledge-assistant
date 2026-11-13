@@ -1,10 +1,12 @@
 """HTTP 服务入口。
 
-三个接口：
-
     GET  /health              存活与库连通性
     POST /v1/ask              问答（需要 Bearer 凭据）
     GET  /v1/traces/{id}      取回一次问答的完整轨迹
+    POST /v1/tasks            创建异步差旅报销任务
+    GET  /v1/tasks/{id}       轮询状态及证据
+    POST /v1/tasks/{id}/input 补充行程信息
+    POST /v1/tasks/{id}/confirm 确认草稿并安排模拟提交
 
 ## 为什么是 `def` 而不是 `async def`
 
@@ -24,8 +26,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Response
@@ -38,6 +42,8 @@ from .generate import DeepSeekGenerator, GenerationError
 from .identity import IdentityError, Principal, load_table, resolve
 from .orchestrator import OrchestrationError
 from .service import AskRequest, Deps, answer, to_payload
+
+from .tasks import task_router, worker
 
 log = logging.getLogger("eka")
 
@@ -94,8 +100,21 @@ def _startup() -> Settings:
 async def lifespan(app: FastAPI):
     settings = _startup()
     log.info("启动完成：embedding=%s dim=%s", settings.embedding_model, embedder_dim())
-    yield
-    _STATE.clear()
+    stop = threading.Event()
+    task_worker = threading.Thread(
+        target=worker,
+        args=(stop, settings.database_url, _STATE["principals"], _STATE["embedder"],
+              _STATE["generator"]),
+        daemon=True,
+        name="reimbursement-worker",
+    )
+    task_worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.to_thread(task_worker.join)
+        _STATE.clear()
 
 
 def embedder_dim() -> int:
@@ -113,6 +132,17 @@ def _principal(authorization: str | None = Header(default=None)) -> Principal:
     except IdentityError as exc:
         # 401 不回细节：区分「token 不存在」与「格式错」会给探测者线索。
         raise HTTPException(status_code=401, detail="身份验证失败") from exc
+
+
+def _task_connection():
+    conn = connect(_STATE["settings"].database_url)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+app.include_router(task_router(_principal, _task_connection))
 
 
 def _deps() -> Deps:

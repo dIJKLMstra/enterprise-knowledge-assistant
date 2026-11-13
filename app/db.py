@@ -34,8 +34,8 @@ class SchemaError(RuntimeError):
     """schema 与当前配置不兼容，需要人工处理。"""
 
 
-def connect(database_url: str) -> psycopg.Connection:
-    return psycopg.connect(database_url)
+def connect(database_url: str, **kwargs) -> psycopg.Connection:
+    return psycopg.connect(database_url, **kwargs)
 
 
 def _table_exists(conn: psycopg.Connection, table: str) -> bool:

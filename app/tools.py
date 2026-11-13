@@ -189,6 +189,8 @@ class ToolRunner:
     刻意同步：embedding 与生成都是阻塞调用，与 `retrieve_and_answer` 一致。
     """
 
+    specs = TOOL_SPECS
+
     def __init__(self, ctx: ToolContext, *, max_calls: int = MAX_TOOL_CALLS) -> None:
         if max_calls < 1:
             raise ValueError("max_calls 必须 >= 1")
@@ -300,9 +302,9 @@ class ToolRunner:
             raise ToolBudgetExceeded(f"超过工具调用上限 {self._max_calls} 次")
 
         # 2. 工具名
-        spec = TOOL_SPECS.get(tool)
+        spec = self.specs.get(tool)
         if spec is None:
-            record("invalid_args", f"未知工具 {tool!r}；可用: {sorted(TOOL_SPECS)}")
+            record("invalid_args", f"未知工具 {tool!r}；可用: {sorted(self.specs)}")
             raise InvalidToolArgs(f"未知工具 {tool!r}")
 
         # 3. 参数白名单与必填（模型传什么都不信）
@@ -323,10 +325,7 @@ class ToolRunner:
 
         # 4. 分派
         try:
-            if tool == "search_documents":
-                value, validated, summary = self._search(raw_args, record)
-            else:
-                value, validated, summary = self._answer(raw_args, record)
+            value, validated, summary = self._dispatch(tool, raw_args, record)
         except (InvalidToolArgs, PermissionDenied):
             raise
         except Exception as exc:  # noqa: BLE001 - 运行期失败也要留痕
@@ -335,6 +334,11 @@ class ToolRunner:
 
         record("ok", "执行完成", validated=validated, summary=summary)
         return value
+
+    def _dispatch(self, tool: str, args: dict, record) -> tuple[Any, dict, dict]:
+        if tool == "search_documents":
+            return self._search(args, record)
+        return self._answer(args, record)
 
     # ---------- 两个工具 ----------
 

@@ -153,11 +153,46 @@ curl -s -X POST localhost:8000/v1/ask \
 - `tests/test_service_db.py`（7 条，需库）—— 落库回环、正文默认不存、
   失败也留痕、**挺过调用方 rollback**
 
-## 八、下一步
+## 八、差旅报销 Agent
 
-按定下的顺序，下一块是 **Agent 循环 + 差旅报销场景**。这块的服务骨架已经就位：
+使用具有 `finance` 标签的 Bearer 凭据，并先把 `data/samples/expense-policy.md` 入库。
+服务启动后会从 PostgreSQL 领取已排队的任务。所有接口都使用同一枚凭据；同组的其他凭据
+无法读取任务。凭据轮换后，原任务仍归原凭据。
 
-- `POST /v1/ask` 是单轮问答；循环需要新增 `POST /v1/tasks`（异步，返 task_id）；
-- 轨迹表已经能存多次工具调用，循环的每一步天然落成一条 `audit_events`；
-- 但**多步循环不该跑在一个 HTTP 请求里**（报销流程含人工确认，可能几分钟到几小时），
-  需要任务状态机 + 轮询接口。这部分在 Agent 循环那块设计。
+1. `POST /v1/tasks` 传 `{}`、部分 `details` 或自然语言 `description`，收到
+   `202` 和 `task_id`。配置 DeepSeek 时，Agent 可以根据缺失字段从描述中提取候选值。
+2. `GET /v1/tasks/{id}` 轮询。如果返回 `needs_input`，按 `questions` 填写
+   `POST /v1/tasks/{id}/input`，同时传当前 `revision` 和待补充的 `details`。
+   以下示例适用于两天的上海出差：
+
+   ```json
+   {
+     "revision": 1,
+     "details": {
+       "destination": "上海",
+       "city_tier": "first_tier",
+       "days": 2,
+       "hotel_nightly_cents": [70000],
+       "local_daily_cents": [18000, 10000],
+       "meals_provided": false
+     }
+   }
+   ```
+
+   金额单位为分，市内交通每天都要填写，无费用的当天填 0。无住宿填空数组。
+   `city_tier` 可取 `first_tier`、`new_first_tier`、`other`。当天往返再填写
+   `same_day_minutes`。
+3. 看到 `awaiting_confirmation` 后，检查草稿中的行程、金额和证据。确认时向
+   `POST /v1/tasks/{id}/confirm` 传 `{"revision": 3, "confirm": true}`，以轮询
+   返回的草稿版本为准。如需更正，通过 `/input` 提交当前版本及结构化字段，等待重新起草。
+4. 继续轮询，`submitted` 会带模拟回执。同一版本的确认可以重发，后台提交最多尝试
+   3 次，数据库按 `task_id` 保证只创建一条回执。失败状态携带 `error`。
+
+每个任务最多 24 个工具步骤和 12,000 个模型 token，每次后台执行窗口为 20 秒。
+模型调用前会按 UTF-8 输入和输出上限预留预算，成功后按模型返回的用量结算。
+同一执行窗口内相同工具与参数会被拦截，提交的有限重试走同一幂等键。
+`evidence` 记录工具结果、上游步骤、政策版本、片段标识和行程字段来源。
+读取任务、补充信息和提交都会校验政策访问权限及版本。
+
+预算覆盖中国大陆单目的地常规差旅的住宿、餐补与市内交通。城市等级由用户确认。
+计算规则绑定当前已审核的样例政策版本，政策正文更新后需同步复核计算规则及版本指纹。

@@ -129,13 +129,17 @@ class DeepSeekGenerator:
         self.retry_backoff = max(0.0, retry_backoff)
         self.temperature = temperature
 
-    def _post(self, messages: list[dict[str, str]]) -> dict:
+    def _post(
+        self, messages: list[dict[str, str]], *, max_tokens: int | None = None
+    ) -> dict:
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
             "stream": False,
         }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
         request = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
@@ -165,12 +169,17 @@ class DeepSeekGenerator:
         except json.JSONDecodeError as exc:
             raise GenerationError(f"生成接口返回非 JSON: {raw[:200]!r}") from exc
 
-    def complete(self, messages: list[dict[str, str]]) -> Answer:
+    def complete(
+        self, messages: list[dict[str, str]], *, max_tokens: int | None = None
+    ) -> Answer:
         body: dict = {}
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
-                body = self._post(messages)
+                body = (
+                    self._post(messages) if max_tokens is None
+                    else self._post(messages, max_tokens=max_tokens)
+                )
                 break
             except _RetryableGenerationError as exc:
                 last = exc

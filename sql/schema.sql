@@ -88,3 +88,30 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 CREATE INDEX IF NOT EXISTS audit_runs_created_at_idx ON audit_runs (created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_run_id_idx ON audit_events (run_id);
+
+CREATE TABLE IF NOT EXISTS reimbursement_tasks (
+    id           UUID PRIMARY KEY,
+    owner        TEXT NOT NULL,
+    status       TEXT NOT NULL,
+    revision     INTEGER NOT NULL DEFAULT 0,
+    state        JSONB NOT NULL,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS reimbursement_queue_idx
+    ON reimbursement_tasks (updated_at, id) WHERE status = 'queued';
+
+CREATE TABLE IF NOT EXISTS reimbursement_steps (
+    task_id      UUID NOT NULL REFERENCES reimbursement_tasks (id),
+    step         INTEGER NOT NULL,
+    task_revision INTEGER NOT NULL,
+    evidence     JSONB NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_id, step)
+);
+
+CREATE TABLE IF NOT EXISTS reimbursement_submissions (
+    task_id      UUID PRIMARY KEY REFERENCES reimbursement_tasks (id),
+    draft        JSONB NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
