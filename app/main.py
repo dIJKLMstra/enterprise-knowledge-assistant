@@ -32,7 +32,8 @@ import os
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .audit_store import fetch_run
 from .config import Settings
@@ -125,9 +126,17 @@ def embedder_dim() -> int:
 app = FastAPI(title="Enterprise Knowledge Agent", version="0.2.0", lifespan=lifespan)
 
 
-def _principal(authorization: str | None = Header(default=None)) -> Principal:
+_bearer = HTTPBearer(auto_error=False)
+
+
+def _principal(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> Principal:
     """身份依赖。**唯一**的身份入口 —— 换 OIDC 时只改这里和 identity.resolve。"""
     try:
+        authorization = (
+            f"{credentials.scheme} {credentials.credentials}" if credentials else None
+        )
         return resolve(authorization, _STATE.get("principals", {}))
     except IdentityError as exc:
         # 401 不回细节：区分「token 不存在」与「格式错」会给探测者线索。
