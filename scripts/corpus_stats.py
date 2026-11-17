@@ -25,8 +25,7 @@ from pathlib import Path
 from app.acl import FrontmatterError, parse_frontmatter, resolve_document_tags
 from app.chunking import CHUNKER_VERSION, chunk_text
 from app.config import Settings
-
-DOC_SUFFIXES = {".md", ".markdown", ".txt"}
+from app.ingest import iter_files
 
 
 def main() -> int:
@@ -42,7 +41,7 @@ def main() -> int:
         print(f"目录不存在：{root}", file=sys.stderr)
         return 2
 
-    files = sorted(p for p in root.rglob("*") if p.suffix.lower() in DOC_SUFFIXES)
+    files = iter_files(root)
     if not files:
         print(f"{root} 下没有可导入的文档", file=sys.stderr)
         return 2

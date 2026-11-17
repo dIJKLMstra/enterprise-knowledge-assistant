@@ -386,7 +386,7 @@ def main() -> int:
             print(f"      {problem}")
 
     print(
-        f"未跑端到端 {len(skipped)} 条（依赖库与生成模型，W5 跑基线时验证）："
+        f"未跑端到端 {len(skipped)} 条（依赖库与生成模型，用 scripts.run_eval 验证）："
         f"{', '.join(skipped)}"
     )
 

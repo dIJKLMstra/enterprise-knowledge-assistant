@@ -152,10 +152,8 @@ python -m app.agent "员工年假怎么计算" --groups public,hr --trace   # �
 - 空身份 → 两步都 `ok`、0 命中、如实拒答（抽取式，不调模型）
 - 轨迹保留 `where-before-limit` / `acl_postcheck=passed`
 
-真实 CLI 的拒答判定有一个已知边界：模型输出「现有资料未覆盖」但同时又给
-`[1][2]` 时，`generate.py` 的 `refused = not citations and is_refusal(text)`
-会判为 `false`。evidence log 里 `--groups public` 那次就是这种情况，文本是拒答、
-标志不是。编排层不参与该判定；收紧它属于生成层，不在本块范围。
+当前生成层按拒答文本判定 `refused`，即使同时标注合法引用也可以是拒答。
+该行为由 `tests/test_generate.py` 覆盖；编排层透传结果，不重新判定。
 
-真实端到端：`python -m app.agent "员工年假怎么计算" --groups public,hr --trace`
-（本地 bge-m3 + pgvector + DeepSeek），输出见 `docs/evidence/orchestration-trace.log`。
+真实端到端复核：`python -m app.agent "员工年假怎么计算" --groups public,hr --trace`
+（需已入库的语料、本地 bge-m3 与 DeepSeek）。运行结果以当前输出为准。

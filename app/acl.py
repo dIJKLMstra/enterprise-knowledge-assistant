@@ -167,14 +167,3 @@ def parse_principal(raw: str | None) -> tuple[str, ...]:
     if raw is None:
         return DEFAULT_PRINCIPAL_TAGS
     return normalize_tags(raw)
-
-
-def is_visible(document_tags: tuple[str, ...] | list[str], principal_tags: tuple[str, ...]) -> bool:
-    """数组重叠判定，与 SQL 里的 `acl_tags && %s::text[]` 保持一致。
-
-    这是给测试与本地逻辑用的；真实过滤发生在 SQL 里，
-    因为过滤必须在 LIMIT 之前，否则 top-k 语义会被破坏。
-    """
-    if not document_tags or not principal_tags:
-        return False
-    return bool(set(document_tags) & set(principal_tags))

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
-import sys
-
 import psycopg
 
-url = os.getenv("DATABASE_URL", "postgresql://eka:eka@127.0.0.1:5432/eka")
+from app.config import Settings
+
+url = Settings.from_env().database_url
 
 with psycopg.connect(url) as conn:
     docs = conn.execute("SELECT count(*) FROM documents").fetchone()[0]
@@ -30,5 +29,3 @@ with psycopg.connect(url) as conn:
         "GROUP BY 1 ORDER BY 1"
     ).fetchall():
         print(f"   {row[0]:<40} chunks={row[1]} chars={row[2]}-{row[3]}")
-
-sys.exit(0)

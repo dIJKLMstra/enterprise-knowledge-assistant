@@ -1,8 +1,9 @@
-"""固定序列 Agent CLI：`search_documents` → `answer_with_citations`。
+"""Agent CLI：默认固定检索与回答，--loop 启用模型自主检索。
 
 用法：
     python -m app.agent "员工年假怎么计算" --groups public,hr
     python -m app.agent "员工年假怎么计算" --groups public,hr --trace
+    python -m app.agent "项目延期原因" --groups public --loop
 
 与 `app.ask` 的区别：ask 直接调用 `retrieve()` + 生成函数，不产生轨迹；
 这里走工具层，两步共享同一条可审计轨迹。答案的渲染与退出码判定复用 ask，
@@ -22,13 +23,13 @@ from .db import connect
 from .embedding import build_embedder
 from .generate import DeepSeekGenerator, GenerationError
 from .knowledge_loop import run_knowledge_loop, print_loop_step
-from .orchestrator import FIXED_SEQUENCE, OrchestrationError, run_fixed_sequence
+from .orchestrator import OrchestrationError, run_fixed_sequence
 from .retrieve import describe
 from .tools import AuditEvent, ToolContext
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="固定序列编排：检索 → 带引用回答")
+    parser = argparse.ArgumentParser(description="检索与带引用回答；--loop 启用模型自主检索")
     parser.add_argument("question", nargs="+", help="自然语言问题")
     parser.add_argument(
         "--top-k",

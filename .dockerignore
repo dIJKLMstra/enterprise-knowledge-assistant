@@ -3,7 +3,7 @@
 .git/
 .gitignore
 .codewhale/
-.venv/
+.kilo/
 __pycache__/
 *.pyc
 .pytest_cache/

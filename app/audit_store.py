@@ -15,7 +15,6 @@ CLI 版把轨迹打印到 stdout 就够用，服务版必须落盘。
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 from dataclasses import dataclass
 
@@ -161,8 +160,3 @@ def fetch_run(conn, request_id: str) -> dict | None:
     if run["created_at"] is not None:
         run["created_at"] = run["created_at"].isoformat()
     return run
-
-
-def dumps(run: dict) -> str:
-    """JSON 序列化（BigInt 与 datetime 已在 fetch 里处理过）。"""
-    return json.dumps(run, ensure_ascii=False, default=str)

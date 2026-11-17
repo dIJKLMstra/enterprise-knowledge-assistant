@@ -1,7 +1,6 @@
 """向量检索：query → embedding → pgvector cosine 排序 → 带出处的结果。
 
-ACL 的位置在这里就留出来了：W3 会在 `_ACL_CLAUSE` 处插入按用户可见文档过滤，
-而不是让 RAG 生成完再去做权限后处理（见 docs/architecture.md 的护栏原则）。
+ACL 在 SQL 的 WHERE 中过滤，先于排序后的 LIMIT；生成只接收可见片段。
 """
 
 from __future__ import annotations

@@ -25,10 +25,6 @@
 
     test_empty_input_yields_empty_tuple       纯 normalize_tags 解析
     test_none_yields_public_only              纯 parse_principal 解析，无攻击面绑定
-    test_disjoint_is_invisible                is_visible 无生产调用点（死代码）
-    test_empty_document_tags_invisible        同上
-    test_empty_principal_invisible            同上
-    test_both_empty_invisible                 同上
     test_acl_filter_happens_before_limit      主体是 top-k 召回语义（len == 3）；
                                               它含泄漏断言且是 before-LIMIT 的唯一守卫，
                                               但不作为「越权关闭」计入

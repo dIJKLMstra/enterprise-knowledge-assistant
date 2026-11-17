@@ -1,4 +1,4 @@
-# 服务化 Demo（W4 遗留项）· 2026-11-12
+# HTTP 服务与差旅报销 Demo
 
 状态：**可演示的服务，不是生产级**。这是本文件反复强调的一句话，下面每节都会说明
 它在哪里不达标。
@@ -96,8 +96,7 @@ rollback → 断言仍能读到。
 
 1. **凭据是环境变量里的明文静态 token**，无过期、无轮换、无签名。`docker inspect` 能看到。
    生产应换 OIDC/SSO 签发的 JWT。替换点只有 `app/identity.py` 的 `resolve()`。
-2. **没有连接池**。每请求 `connect()` 一次，psycopg 的 `Connection` 不是线程安全，
-   跨线程共享会出难复现的错误。演示流量够用，并发上百要上 pool。
+2. **没有连接池**。每请求 `connect()` 一次，按请求隔离事务。演示流量够用，更高并发需要连接池。
 3. **单进程 uvicorn**。多 worker 只会让每个 worker 各加载一份 2GB 模型。要扩得拆出
    独立推理服务。
 4. **轨迹归属绑定发起凭据**。同组不同凭据不可互读；凭据轮换后不能读取原凭据的轨迹。
@@ -132,26 +131,14 @@ curl -s -X POST localhost:8000/v1/ask \
 
 ## 七、测试
 
-新增 41 条，总数 276 → 317：
+单元与集成测试统一通过 `python -m unittest discover -s tests -v` 执行。
+未设置 `EKA_TEST_DATABASE_URL` 时，数据库测试会明确跳过。
 
-变异验证从 28 条扩到 **30 条**（新增服务层身份 2 条），30/30 全检出：
-
-| 变异 | 破坏什么 | 红了几条 |
-| --- | --- | --- |
-| `identity-empty-table-open` | 空凭据表放行所有人（fail-open） | 1 |
-| `identity-scheme-unchecked` | 不校验 `Bearer` 前缀 | 1 |
-
-探针同时加了 `tests.test_identity` —— 不加的话，这两条变异永远不会被发现。
-
-⚠️ **简历上的「28/28 种代码变异」需要改成「30/30」**，否则与仓库对不上。
-
-具体新增测试：
-
-- `tests/test_identity.py`（18 条）—— 配置解析、凭据形态、
-  `resolve()` 签名里没有业务参数（内省断言）
-- `tests/test_api.py`（16 条）—— 401 / 422 / 403 / 404 / 200 契约、请求体白名单四条
-- `tests/test_service_db.py`（7 条，需库）—— 落库回环、正文默认不存、
-  失败也留痕、**挺过调用方 rollback**
+- `tests/test_identity.py`：凭据解析、格式与身份边界。
+- `tests/test_api.py`：HTTP 状态码、请求体白名单与轨迹访问。
+- `tests/test_service_db.py`：审计落库、正文存储开关、失败留痕和回滚后的持久性。
+- `tests/test_service_identity_adversarial.py`、`tests/test_trace_ownership.py`：同组不同凭据的隔离与对抗回归。
+- `scripts/mutate_check.sh`：在临时副本中破坏护栏，检查现有测试能否检出；需测试数据库。
 
 ## 八、差旅报销 Agent
 

@@ -13,7 +13,6 @@ from app.acl import (
     DEFAULT_PRINCIPAL_TAGS,
     PUBLIC_TAG,
     FrontmatterError,
-    is_visible,
     normalize_tags,
     parse_frontmatter,
     parse_principal,
@@ -180,25 +179,6 @@ class ParsePrincipalTest(unittest.TestCase):
     def test_empty_string_yields_nothing(self):
         # 显式空身份不该被当成「没传」而拿到 public
         self.assertEqual(parse_principal(""), ())
-
-
-class IsVisibleTest(unittest.TestCase):
-    def test_overlap_is_visible(self):
-        self.assertTrue(is_visible(("public",), ("public",)))
-        self.assertTrue(is_visible(("hr", "finance"), ("public", "hr")))
-
-    def test_disjoint_is_invisible(self):
-        self.assertFalse(is_visible(("hr",), ("public",)))
-        self.assertFalse(is_visible(("finance",), ("public", "hr")))
-
-    def test_empty_document_tags_invisible(self):
-        self.assertFalse(is_visible((), ("public",)))
-
-    def test_empty_principal_invisible(self):
-        self.assertFalse(is_visible(("public",), ()))
-
-    def test_both_empty_invisible(self):
-        self.assertFalse(is_visible((), ()))
 
 
 if __name__ == "__main__":

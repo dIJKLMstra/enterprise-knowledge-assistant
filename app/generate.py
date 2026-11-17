@@ -287,10 +287,7 @@ def retrieve_and_answer(
     min_score: float | None = 0.0,
     principal_tags: tuple[str, ...] | list[str] | None,
 ) -> tuple[list[RetrievedChunk], Answer]:
-    """给 API 层复用的组合入口。
-
-    刻意保持同步：embedding 与生成都是阻塞调用。FastAPI 里用普通 `def` 端点
-    会自动扔到线程池；写成 async 反而会把事件循环卡住。
+    """供 app.ask CLI 使用的同步检索与生成入口，不产生工具审计轨迹。
 
     `principal_tags` 没有默认值：让「忘了传身份」在第一次运行就炸成一个 TypeError，
     而不是默默拿到最小权限、以为自己在做鉴权而实际上什么都没验。
