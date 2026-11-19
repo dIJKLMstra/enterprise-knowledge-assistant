@@ -1,4 +1,4 @@
-"""Model-directed retrieval loop, with a task-local evidence set."""
+"""Bounded model-directed retrieval with fresh, task-local evidence checks."""
 from __future__ import annotations
 
 import copy
@@ -6,12 +6,16 @@ import json
 import queue
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
-from .orchestrator import OrchestrationError, OrchestrationResult
+from .orchestrator import ModelUsage, OrchestrationError, OrchestrationResult
 from .tools import ToolRunner
 
+# Limits apply per process. Timed-out external calls keep their slot until they exit.
 _MODEL_SLOTS = threading.BoundedSemaphore(4)
+_EMBEDDING_SLOTS = threading.BoundedSemaphore(4)
+_LOOP_SLOTS = threading.BoundedSemaphore(4)
 
 
 @dataclass(frozen=True)
@@ -29,55 +33,140 @@ class LoopLimits:
             raise ValueError("token_budget 必须在 1..100000")
 
 
+class LoopStopped(RuntimeError):
+    """Stable, public stop code; never include provider response bodies."""
+
+
+def _bounded_call(call, budget, slots, *, on_start=None):
+    budget.remaining()
+    if not slots.acquire(blocking=False):
+        raise LoopStopped("model_busy")
+    replies = queue.Queue(maxsize=1)
+
+    def request():
+        try:
+            replies.put(call())
+        except Exception as exc:
+            replies.put(exc)
+        finally:
+            slots.release()
+
+    try:
+        if on_start:
+            on_start()
+        threading.Thread(target=request, daemon=True).start()
+    except BaseException:
+        slots.release()
+        raise
+    while True:
+        try:
+            reply = replies.get(timeout=min(0.1, budget.remaining()))
+            break
+        except queue.Empty:
+            continue
+    if isinstance(reply, Exception):
+        raise reply
+    return reply
+
+
 class BudgetedGenerator:
     """A shared budget covers both planner and final answer calls."""
-    def __init__(self, generator, limits):
+    def __init__(self, generator, limits, cancelled=None):
         self.generator = generator
         self.limits = limits
+        self.cancelled = cancelled or threading.Event()
         self.deadline = time.monotonic() + limits.timeout_seconds
         self.tokens_used = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.validate_evidence = lambda: None
+
+    @property
+    def usage(self):
+        return ModelUsage(self.prompt_tokens, self.completion_tokens, self.tokens_used)
 
     def remaining(self):
+        if self.cancelled.is_set():
+            raise LoopStopped("cancelled")
         seconds = self.deadline - time.monotonic()
         if seconds <= 0:
-            raise RuntimeError("timeout")
+            raise LoopStopped("timeout")
         return seconds
 
     def complete(self, messages):
-        seconds = self.remaining()
+        self.remaining()
+        self.validate_evidence()
         output_cap = 1200
         reservation = len(json.dumps(messages, ensure_ascii=False).encode()) + 256 + output_cap
         if self.tokens_used + reservation > self.limits.token_budget:
-            raise RuntimeError("token_limit")
-        if not _MODEL_SLOTS.acquire(blocking=False):
-            raise RuntimeError("model_busy")
-        self.tokens_used += reservation
+            raise LoopStopped("token_limit")
         client = copy.copy(self.generator)
-        client.timeout = min(client.timeout, seconds)
+        client.timeout = min(client.timeout, self.remaining())
         client.max_retries = 0
-        replies = queue.Queue(maxsize=1)
 
-        def request():
-            try:
-                replies.put(client.complete(messages, max_tokens=output_cap))
-            except Exception as exc:
-                replies.put(exc)
-            finally:
-                _MODEL_SLOTS.release()
+        def reserve():
+            self.tokens_used += reservation
 
-        threading.Thread(target=request, daemon=True).start()
         try:
-            reply = replies.get(timeout=self.remaining())
-        except queue.Empty as exc:
-            raise RuntimeError("timeout") from exc
-        if isinstance(reply, Exception):
-            raise reply
-        usage = reply.prompt_tokens + reply.completion_tokens
-        if reply.prompt_tokens <= 0 or not 0 < reply.completion_tokens <= output_cap or usage > reservation:
-            raise RuntimeError("invalid_model_usage")
-        self.tokens_used += usage - reservation
+            reply = _bounded_call(lambda: client.complete(messages, max_tokens=output_cap),
+                                  self, _MODEL_SLOTS, on_start=reserve)
+        except LoopStopped:
+            raise
+        except Exception as exc:
+            raise LoopStopped("model_error") from exc
+        prompt, completion = reply.prompt_tokens, reply.completion_tokens
+        if (type(prompt) is not int or type(completion) is not int or prompt <= 0
+                or not 0 < completion <= output_cap or prompt + completion > reservation):
+            raise LoopStopped("invalid_model_usage")
+        self.prompt_tokens += prompt
+        self.completion_tokens += completion
+        self.tokens_used += prompt + completion - reservation
         self.remaining()
         return reply
+
+
+class BudgetedEmbedder:
+    def __init__(self, embedder, budget):
+        self.embedder = embedder
+        self.budget = budget
+
+    def embed(self, texts):
+        value = _bounded_call(lambda: self.embedder.embed(texts), self.budget, _EMBEDDING_SLOTS)
+        self.budget.remaining()
+        return value
+
+
+@contextmanager
+def _read_phase(conn, budget):
+    """The loop owns a dedicated read connection; no transaction spans model calls."""
+    conn.rollback()
+    try:
+        # A blocked query is bounded too, and disconnect cancellation waits at most 5s here.
+        milliseconds = max(1, int(min(5, budget.remaining()) * 1000))
+        conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(milliseconds),))
+        yield
+    finally:
+        conn.rollback()
+
+
+def validate_evidence(ctx, evidence):
+    """Fail closed if any previously retrieved chunk changed, vanished or lost access."""
+    if not evidence:
+        return
+    rows = ctx.conn.execute(
+        """SELECT c.id, c.document_id, d.source_path, c.chunk_index, c.content, d.acl_tags
+           FROM chunks c JOIN documents d ON d.id = c.document_id
+           WHERE c.id = ANY(%s) AND d.acl_tags && %s::text[]""",
+        (list(evidence), list(ctx.principal_tags)),
+    ).fetchall()
+    current = {row[0]: row for row in rows}
+    if set(current) != set(evidence):
+        raise LoopStopped("evidence_changed")
+    for chunk_id, chunk in evidence.items():
+        row = current[chunk_id]
+        if (tuple(row[1:5]) != (chunk.document_id, chunk.source_path, chunk.chunk_index, chunk.content)
+                or set(row[5]) != set(chunk.acl_tags)):
+            raise LoopStopped("evidence_changed")
 
 
 class EvidenceRunner(ToolRunner):
@@ -94,7 +183,6 @@ class EvidenceRunner(ToolRunner):
         return results, validated, summary
 
     def _answer(self, args, record):
-        # Evidence stays inside this runner and its immutable principal context.
         self._last_results = list(self.evidence.values())
         value, validated, summary = super()._answer(args, record)
         summary["search_origins"] = {
@@ -115,27 +203,45 @@ PROMPT = """你是企业知识检索助手。每轮根据问题和已检索证�
 """
 
 
-def run_knowledge_loop(ctx, question, *, top_k=5, limits=None, on_step=None):
+def _stop_reason(exc):
+    cause = exc
+    while cause is not None:
+        if isinstance(cause, LoopStopped):
+            return str(cause)
+        # psycopg QueryCanceled: statement_timeout fired, not an invalid tool action.
+        if getattr(cause, "sqlstate", None) == "57014":
+            return "timeout"
+        cause = cause.__cause__
+    return "tool_error"
+
+
+def run_knowledge_loop(ctx, question, *, top_k=5, limits=None, on_step=None, cancelled=None):
+    """Use a dedicated read-only connection; ends read transactions after each DB phase."""
     limits = limits or LoopLimits()
-    if ctx.generator is None:
-        raise ValueError("自主检索需要配置生成模型")
-    if not question.strip() or len(question) > 2000:
-        raise ValueError("问题必须为1..2000字符")
-    if type(top_k) is not int or not 1 <= top_k <= 20:
-        raise ValueError("top_k 必须在1..20")
-    generator = BudgetedGenerator(ctx.generator, limits)
-    runner = EvidenceRunner(replace(ctx, generator=generator), max_calls=limits.max_steps)
+    generator = BudgetedGenerator(ctx.generator, limits, cancelled)
+    runner = EvidenceRunner(replace(ctx, generator=generator,
+                                   embedder=BudgetedEmbedder(ctx.embedder, generator),
+                                   fallback_extractive=False), max_calls=limits.max_steps)
     history = []
     seen = set()
     emit = on_step or (lambda event: None)
+    acquired = False
+
+    def check_evidence():
+        with _read_phase(ctx.conn, generator):
+            validate_evidence(ctx, runner.evidence)
+
+    generator.validate_evidence = check_evidence
     try:
-        # Keep the evidence snapshot consistent with ACL and content throughout the run.
-        # Caller owns the transaction and must finish it after this function returns.
-        ctx.conn.execute(
-            "SELECT set_config('statement_timeout', %s, true)",
-            (str(max(1, int(generator.remaining() * 1000))),),
-        )
-        ctx.conn.execute("LOCK TABLE documents, chunks IN SHARE MODE")
+        if ctx.generator is None:
+            raise LoopStopped("model_unavailable")
+        if not question.strip() or len(question) > 2000 or "\x00" in question:
+            raise LoopStopped("invalid_question")
+        if type(top_k) is not int or not 1 <= top_k <= 20:
+            raise LoopStopped("invalid_top_k")
+        acquired = _LOOP_SLOTS.acquire(blocking=False)
+        if not acquired:
+            raise LoopStopped("loop_busy")
         for step in range(1, limits.max_steps + 1):
             generator.remaining()
             context = {
@@ -149,40 +255,55 @@ def run_knowledge_loop(ctx, question, *, top_k=5, limits=None, on_step=None):
                 {"role": "system", "content": PROMPT},
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ])
-            action = json.loads(reply.text)
-            if not isinstance(action, dict) or set(action) != {"tool", "args"}:
-                raise ValueError("invalid_action")
-            tool, args = action["tool"], action["args"]
-            if not isinstance(args, dict):
-                raise ValueError("invalid_args")
-            if tool == "search_documents" and set(args) == {"query"}:
-                if not isinstance(args["query"], str) or not 1 <= len(args["query"].strip()) <= 2000:
-                    raise ValueError("invalid_query")
-                args = {"query": " ".join(args["query"].split()), "top_k": top_k}
-            elif tool == "answer_with_citations" and set(args) == {"chunk_ids"}:
-                args = {"question": question, "chunk_ids": args["chunk_ids"]}
-            else:
-                raise ValueError("invalid_action")
+            try:
+                action = json.loads(reply.text)
+                if not isinstance(action, dict) or set(action) != {"tool", "args"}:
+                    raise ValueError()
+                tool, args = action["tool"], action["args"]
+                if not isinstance(args, dict):
+                    raise ValueError()
+                if tool == "search_documents" and set(args) == {"query"}:
+                    if (not isinstance(args["query"], str) or "\x00" in args["query"]
+                            or not 1 <= len(args["query"].strip()) <= 2000):
+                        raise ValueError()
+                    args = {"query": " ".join(args["query"].split()), "top_k": top_k}
+                elif tool == "answer_with_citations" and set(args) == {"chunk_ids"}:
+                    args = {"question": question, "chunk_ids": args["chunk_ids"]}
+                else:
+                    raise ValueError()
+            except (ValueError, TypeError) as exc:
+                raise LoopStopped("invalid_action") from exc
             fingerprint = json.dumps([tool, args], sort_keys=True, ensure_ascii=False)
             if fingerprint in seen:
-                raise RuntimeError("repeated_call")
+                raise LoopStopped("repeated_call")
             seen.add(fingerprint)
             emit({"step": step, "phase": "action", "tool": tool, "args": args})
-            ctx.conn.execute(
-                "SELECT set_config('statement_timeout', %s, true)",
-                (str(max(1, int(generator.remaining() * 1000))),),
-            )
-            value = runner.call(tool, args)
+            if tool == "search_documents":
+                with _read_phase(ctx.conn, generator):
+                    validate_evidence(ctx, runner.evidence)
+                    value = runner.call(tool, args)
+            else:
+                check_evidence()
+                value = runner.call(tool, args)
             generator.remaining()
             emit({"step": step, "phase": "result", "tool": tool,
                   "summary": runner.events[-1].summary, "tokens_used": generator.tokens_used})
             if tool == "answer_with_citations":
-                return OrchestrationResult(question=question, answer=value, chunks=tuple(runner.evidence.values()), events=runner.events)
+                check_evidence()
+                generator.remaining()
+                return OrchestrationResult(question=question, answer=value,
+                                           chunks=tuple(runner.evidence.values()),
+                                           events=runner.events, usage=generator.usage)
             history.append({"query": args["query"], "chunk_ids": [c.chunk_id for c in value]})
-        raise RuntimeError("step_limit")
+        raise LoopStopped("step_limit")
     except Exception as exc:
-        emit({"phase": "stopped", "reason": str(exc), "tokens_used": generator.tokens_used})
-        raise OrchestrationError(str(exc), events=runner.events) from exc
+        reason = _stop_reason(exc)
+        emit({"phase": "stopped", "reason": reason, "tokens_used": generator.tokens_used})
+        raise OrchestrationError(reason, events=runner.events, stop_reason=reason,
+                                 usage=generator.usage) from exc
+    finally:
+        if acquired:
+            _LOOP_SLOTS.release()
 
 
 def print_loop_step(event):

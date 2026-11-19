@@ -7,7 +7,7 @@
 
 | 项 | 之前 | 现在 |
 | --- | --- | --- |
-| 交互方式 | `app.ask` / `app.agent` 命令行 | `POST /v1/ask` HTTP |
+| 交互方式 | `app.agent` 命令行 | `POST /v1/ask` HTTP |
 | 身份 | `--groups public,finance` **调用方自报** | 服务端从 `Authorization` 解析 |
 | 轨迹 | 打印到 stdout，请求结束即失 | `audit_runs` / `audit_events` 落库 |
 | 部署 | 手动 `docker compose up -d` 起库 + 本机 venv | `docker compose up` 起库 + 服务 |
@@ -32,7 +32,7 @@
 
 ```
 GET  /health              存活 + 库连通性（库挂了返回 503）
-POST /v1/ask              问答，需要 Bearer 凭据
+POST /v1/ask              问答，mode=fixed（默认）或 loop，需要 Bearer 凭据
 GET  /v1/traces/{id}      取回一次问答的完整轨迹
 ```
 
@@ -101,7 +101,8 @@ rollback → 断言仍能读到。
    独立推理服务。
 4. **轨迹归属绑定发起凭据**。同组不同凭据不可互读；凭据轮换后不能读取原凭据的轨迹。
    启动时自动添加审计归属列，旧记录没有可信归属，HTTP 读取返回 403。
-5. **没有限流、没有超时中断**。一个 30 秒的生成请求会占住一个线程。
+5. **没有按用户限流**。loop 有执行预算、进程级并发上限和断开取消；
+   fixed 模式仍按生成客户端自身的超时与重试执行。
 6. **镜像不含模型**，首次启动要下载 2GB。`HF_CACHE_DIR` 挂宿主缓存可避免重复下载，
    但新机器第一次仍然慢。
 7. **`docker-compose.yml` 里默认 `EKA_PRINCIPALS=demo-token=public`**，只给 public。
@@ -194,3 +195,34 @@ PYTHON=.venv/bin/python bash scripts/check_service_identity.sh
 
 包含 11 条评审对抗测试及身份、API、审计和所有权回归；未配置数据库时直接失败。
 GitHub Actions 在每次 push/PR 跑同一脚本。问题文本含 NUL 返回 422，非 ASCII Bearer 返回 401。
+
+## 自主检索 HTTP
+
+`POST /v1/ask` 增加 `mode`，默认 `fixed` 保持单次检索与回答；`loop` 允许模型继续检索。
+两者共用 Bearer 身份、引用响应和凭据级轨迹归属。HTTP 不接受 `groups` 或预算覆盖字段。
+没有生成模型时，fixed 可以摘录原文；loop 返回 503，并留下 model_unavailable 记录。
+
+成功响应增加 `mode`、`stop_reason=completed`；`tokens.prompt/completion/total` 是确认用量，
+loop 包括所有规划调用和最终回答。`budget_used` 包含未取得可信用量的调用预留，
+`complete=false` 表示不能把确认用量当作完整实际消耗。
+
+失败响应的 `detail` 是包含 `message`、`request_id`、`stop_reason` 的对象，
+`X-Request-Id` 同步返回。`GET /v1/traces/{request_id}` 可查询失败前的工具事件、
+模式、停止原因、确认用量及 budget_tokens。规划失败发生在工具调用前时，事件列表可以为空。
+
+| 状态码 | 原因 |
+| --- | --- |
+| 409 | evidence_changed：已检索片段内容、路径或 ACL 变化，结果已丢弃 |
+| 503 | model_unavailable、loop_busy、model_busy |
+| 504 | timeout：总执行预算或数据库语句超时 |
+| 502 | step_limit、token_limit、repeated_call、invalid_action、model_error 等 |
+| 499 | cancelled：客户端已断开，服务器完成取消审计（断开的客户端收不到响应） |
+
+目前返回一次性 JSON，没有 SSE。loop 默认最长 90 秒，代理和客户端应留出连接及审计时间。
+取消信号在模型/embedding 等待期间每 100ms 检查；单次数据库查询最多等待 5 秒。
+已经在外部执行的调用无法强行撤销，但不会继续使用其迟到结果，其并发槽位保留至调用结束。
+模型等待期间不持有语料表共享锁，更新可以并发完成；每次发送证据及返回答案前重新校验。
+这些检查无法撤回在权限变更前已发送的模型输入。
+
+启动时幂等增加 mode、stop_reason、budget_tokens 审计列，无需重建语料或清空旧记录。
+新增数据库回归见 `tests/test_loop_service_db.py`，覆盖并发写入、失效证据、累计用量和归属隔离。

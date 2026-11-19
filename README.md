@@ -4,16 +4,16 @@
 默认使用本地 bge-m3 生成向量、PostgreSQL + pgvector 存储；配置 DeepSeek 后启用生成回答。
 未配置生成模型时，普通问答返回原文摘录。
 
-当前有四个使用入口：
+CLI 已统一到 `app.agent`，支持两种模式；HTTP 使用同一个问答接口：
 
 | 入口 | 行为 |
 | --- | --- |
-| `python -m app.ask` | 直接检索并回答，可查看命中片段 |
 | `python -m app.agent` | 固定执行检索、回答两个工具，输出审计轨迹 |
 | `python -m app.agent --loop` | 模型根据已有证据选择继续检索或回答，有步骤、时间和 token 上限 |
 | `app.main:app` | Bearer 认证的 HTTP 问答、持久化轨迹、异步报销任务 |
 
-HTTP 问答目前使用固定编排；自主检索通过 CLI 启用。报销任务生成草稿，用户确认后模拟提交。
+HTTP 的 `mode` 默认为 `fixed`，传 `loop` 启用自主检索。报销任务生成草稿，用户确认后模拟提交。
+旧的 `python -m app.ask` 已删除，请迁移到 `python -m app.agent`。
 
 ## 快速开始
 
@@ -35,11 +35,13 @@ docker compose up -d db
 .venv/bin/python -m app.ingest data/samples
 .venv/bin/python -m scripts.check_db
 
-.venv/bin/python -m app.ask "员工年假怎么计算" --groups public,hr
+.venv/bin/python -m app.agent "员工年假怎么计算" --groups public,hr --show-chunks
 .venv/bin/python -m app.agent "员工年假怎么计算" --groups public,hr --trace
 ```
 
 将 `DEEPSEEK_API_KEY` 填入 `.env` 可启用生成回答。`--extractive` 只摘录原文，不调用生成模型。
+`--show-chunks` 打印完整命中片段；生成调用失败默认退出并保留轨迹，
+固定模式可加 `--fallback-extractive` 显式启用原文摘录兜底，失败原因写入工具事件。
 CLI 的 `--groups` 是本地调用者自报标签，不是服务认证接口；省略时只有 `public`。
 
 只跑单元测试或 fake/openai embedding 时，安装 `requirements.txt` 即可。
@@ -71,7 +73,7 @@ curl -s -X POST localhost:8000/v1/ask \
 | 接口 | 用途 |
 | --- | --- |
 | `GET /health` | 存活与数据库连通性 |
-| `POST /v1/ask` | 问答；请求体为 `question` 和可选的 `top_k`（1–20） |
+| `POST /v1/ask` | 问答；`question`、可选 `top_k`（1–20）和 `mode`（fixed / loop） |
 | `GET /v1/traces/{request_id}` | 读取发起凭据拥有的问答轨迹 |
 | `POST /v1/tasks` | 创建差旅报销任务 |
 | `GET /v1/tasks/{task_id}` | 读取状态、草稿和证据 |
@@ -97,6 +99,17 @@ Compose 为演示提供 `demo-token=public` 默认值，需访问 hr/finance 时
 # 离线演示：固定模型回复和两份内置资料，执行真实循环与工具层
 .venv/bin/python -m scripts.demo_knowledge_loop
 ```
+
+HTTP 使用同一认证与轨迹查询：
+
+```bash
+curl -s -X POST localhost:8000/v1/ask \
+  -H 'Authorization: Bearer tok-hr' -H 'Content-Type: application/json' \
+  -d '{"question":"员工离职前后需要完成哪些交接","mode":"loop","top_k":5}'
+```
+
+响应仍为一次性 JSON，`tokens` 包含规划和回答的总用量。失败响应携带 `request_id`、
+`stop_reason` 和 `X-Request-Id`，可查询已落库的轨迹。HTTP 客户端不能覆盖服务端预算。
 
 默认最多 8 次工具调用、90 秒、24,000 token；重复调用、未知引用和超预算会终止。
 循环的引用只允许来自本次任务已检索且通过 ACL 校验的证据。

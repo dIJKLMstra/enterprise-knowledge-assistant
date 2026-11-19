@@ -44,6 +44,9 @@ class RunRecord:
     cited_chunk_ids: tuple[int, ...] = ()
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    mode: str = "fixed"
+    stop_reason: str | None = None
+    budget_tokens: int = 0
 
 
 def record(conn, run: RunRecord, events) -> int:
@@ -75,12 +78,12 @@ def record(conn, run: RunRecord, events) -> int:
                 request_id, principal_name, principal_tags, question, status,
                 error_message, answer_text, answer_sha256, answer_chars, model,
                 refused, unsupported, cited_chunk_ids, latency_ms,
-                prompt_tokens, completion_tokens, credential_id
+                prompt_tokens, completion_tokens, credential_id, mode, stop_reason, budget_tokens
             ) VALUES (
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
-                %s, %s, %s
+                %s, %s, %s, %s, %s, %s
             ) RETURNING id
             """,
             (
@@ -90,6 +93,7 @@ def record(conn, run: RunRecord, events) -> int:
                 run.model, run.refused, run.unsupported,
                 list(run.cited_chunk_ids), run.latency_ms,
                 run.prompt_tokens, run.completion_tokens, run.credential_id,
+                run.mode, run.stop_reason, run.budget_tokens,
             ),
         ).fetchone()
         run_id = row[0]
@@ -126,7 +130,7 @@ def fetch_run(conn, request_id: str) -> dict | None:
         SELECT id, request_id, principal_name, principal_tags, question, status,
                error_message, answer_text, answer_sha256, answer_chars, model,
                refused, unsupported, cited_chunk_ids, latency_ms,
-               prompt_tokens, completion_tokens, created_at, credential_id
+               prompt_tokens, completion_tokens, created_at, credential_id, mode, stop_reason, budget_tokens
         FROM audit_runs WHERE request_id = %s
         """,
         (request_id,),
@@ -139,6 +143,7 @@ def fetch_run(conn, request_id: str) -> dict | None:
         "error_message", "answer_text", "answer_sha256", "answer_chars", "model",
         "refused", "unsupported", "cited_chunk_ids", "latency_ms",
         "prompt_tokens", "completion_tokens", "created_at", "credential_id",
+        "mode", "stop_reason", "budget_tokens",
     )
     run = dict(zip(columns, row))
 

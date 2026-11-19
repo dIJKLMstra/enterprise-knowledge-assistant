@@ -3,7 +3,7 @@
 不打真实 API、不加载模型、不连库：这里测的是「用户实际会看到的判定」——
 退出码、失败时轨迹打不打印、连接有没有关、`--trace` 输出能不能解析。
 
-repo 已有先例：`tests/test_ask.py` 就只测 CLI 的判定逻辑而不跑检索。
+repo 已有先例：`tests/test_cli_output.py` 就只测 CLI 的判定逻辑而不跑检索。
 这里同理，编排行为本身在 `tests/test_orchestrator.py`。
 """
 
@@ -166,7 +166,7 @@ class ExitCodeTest(unittest.TestCase):
         self.assertIn("轨迹（search_documents → answer_with_citations）", out)
 
     def test_refusal_is_not_a_failure(self):
-        # 如实拒答是护栏生效，退出码 0（与 app.ask 同语义）
+        # 如实拒答是护栏生效，退出码 0（与 app.agent 同语义）
         with _Cli(result=_result(refused=True)) as cli:
             code, out, _ = cli.run(["年假怎么算", "--extractive"])
         self.assertEqual(code, 0)
@@ -243,6 +243,44 @@ class TraceRenderingTest(unittest.TestCase):
         self.assertIn("ok", out)
         self.assertIn("chunk_ids=[3]", out)
         self.assertIn("引用映射 {'1': 3}", out)
+
+
+class UnifiedCliTest(unittest.TestCase):
+    def test_show_chunks_prints_complete_content(self):
+        result = _result()
+        with _Cli(result=result) as cli:
+            code, out, _ = cli.run(["年假", "--extractive", "--show-chunks"])
+        self.assertEqual(code, 0)
+        self.assertIn("----- [1] hr-leave-policy.md#0 -----", out)
+        self.assertIn(result.chunks[0].content, out)
+
+    def test_loop_rejects_extractive_options_before_connecting(self):
+        for flag in ("--extractive", "--fallback-extractive"):
+            with self.subTest(flag=flag), patch("app.agent.connect") as connect:
+                with redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(["q", "--loop", flag]), 2)
+                connect.assert_not_called()
+
+    def test_generation_failure_requires_explicit_fallback(self):
+        from app.generate import GenerationError
+        from app.orchestrator import run_fixed_sequence
+        model = Mock()
+        model.complete.side_effect = GenerationError("unavailable")
+        for fallback in (False, True):
+            with self.subTest(fallback=fallback), _Cli() as cli, \
+                    patch("app.agent.run_fixed_sequence", side_effect=run_fixed_sequence), \
+                    patch("app.agent.DeepSeekGenerator", return_value=model), \
+                    patch("app.tools.retrieve", return_value=[_chunk()]):
+                args = ["年假", "--groups", "hr", "--trace"]
+                if fallback:
+                    args.append("--fallback-extractive")
+                code, out, _ = cli.run(args)
+                self.assertEqual(code, 0 if fallback else 2)
+                if fallback:
+                    self.assertIn('"fallback_reason": "generation_error"', out)
+                    self.assertIn("未生成", out)
+                else:
+                    self.assertIn('"decision": "error"', out)
 
 
 if __name__ == "__main__":

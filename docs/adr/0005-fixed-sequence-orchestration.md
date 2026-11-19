@@ -96,14 +96,11 @@ python -m app.agent "员工年假怎么计算" --groups public,hr
 python -m app.agent "员工年假怎么计算" --groups public,hr --trace   # 完整 JSON 轨迹
 ```
 
-答案的渲染与退出码判定复用 `app.ask`（`render` / `exit_code`），避免两套
-"什么算失败"的语义漂移。`app.ask` 保持原样：它是无轨迹的直连路径，用于对照。
+2026-11-17 更新：CLI 已合并到 `app.agent`，渲染与退出码位于 `app.cli_output`。
+`--show-chunks` 保留完整片段调试能力，`--fallback-extractive` 显式启用生成失败后的摘录兜底。
+默认模式仍使用本 ADR 的固定序列，`--loop` 使用独立的自主检索执行器。
 
-装配代码（settings / embedder / generator / conn）与 `ask.py` 有重复。没有抽
-公共 helper，是因为两边的参数面不同，而且 `ask.py` 已在测试里被固定；在这个
-阶段，重复 40 行比引入一个新的间接层更容易审查。等第三个 CLI 出现再抽。
-
-## 明确不做
+## 固定编排模块的边界
 
 - **无 planner**：没有任何"根据问题决定调哪个工具"的逻辑
 - **无重试**：检索失败就是失败，不在编排层重试
@@ -111,7 +108,7 @@ python -m app.agent "员工年假怎么计算" --groups public,hr --trace   # �
 - **无并行**：第二步依赖第一步的输出
 - **不扩工具**：仍然只有 ADR 0004 的两个工具
 - **不做多轮**：一次调用一个问题，没有会话记忆
-- **不做 HTTP 端点**：CLI 先行
+- **不处理传输层**：HTTP 由 service/main 复用执行器
 
 ## 代价
 
@@ -120,9 +117,7 @@ python -m app.agent "员工年假怎么计算" --groups public,hr --trace   # �
 - **空结果也调第二步**：0 命中时仍会走 `answer_with_citations`，但工具层
   `if generator is None or not picked` 会直接走抽取式拒答，**不会调用生成模型**。
   多出来的是零成本的本地调用，换来的是轨迹恒定两条。
-- **CLI 装配重复**：见上，接受。
-- **`--top-k` 上限与 `app.ask` 不同**：编排走工具层，因此受 `MAX_TOP_K=20` 约束；
-  `app.ask` 直连 `retrieve()`，没有这个限幅。不为了两个 CLI 一致而放宽工具层护栏。
+- **工具调用限幅**：统一 CLI 的 `--top-k` 受 `MAX_TOP_K=20` 约束。
 
 ## 验证方式
 

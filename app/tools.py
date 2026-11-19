@@ -24,7 +24,7 @@ from typing import Any
 
 from .acl import normalize_tags
 from .embedding import Embedder
-from .generate import Answer, DeepSeekGenerator, answer_extractively, answer_with_llm
+from .generate import Answer, DeepSeekGenerator, GenerationError, answer_extractively, answer_with_llm
 from .retrieve import RetrievedChunk, retrieve
 
 # 硬上限：两个工具，最多两次调用。第 3 次不再执行。
@@ -172,6 +172,7 @@ class ToolContext:
     principal_tags: tuple[str, ...]
     generator: DeepSeekGenerator | None = None
     min_score: float | None = 0.0
+    fallback_extractive: bool = False
 
     def __post_init__(self) -> None:
         if self.principal_tags is None:
@@ -186,7 +187,7 @@ class ToolContext:
 class ToolRunner:
     """执行工具调用、施加 guardrail、把每次尝试写进轨迹。
 
-    刻意同步：embedding 与生成都是阻塞调用，与 `retrieve_and_answer` 一致。
+    刻意同步：embedding 与生成都是阻塞调用。
     """
 
     specs = TOOL_SPECS
@@ -458,10 +459,17 @@ class ToolRunner:
         # 这与 W2 的 fail-closed 一致 —— 看不见不是报错，是看不见。
         picked = [available[i] for i in deduped]
         validated = {"question": question, "chunk_ids": deduped}
+        fallback_reason = None
         if self._ctx.generator is None or not picked:
             answer = answer_extractively(picked)
         else:
-            answer = answer_with_llm(question, picked, self._ctx.generator)
+            try:
+                answer = answer_with_llm(question, picked, self._ctx.generator)
+            except GenerationError:
+                if not self._ctx.fallback_extractive:
+                    raise
+                answer = answer_extractively(picked)
+                fallback_reason = "generation_error"
 
         summary = {
             "chunk_ids": deduped,
@@ -477,4 +485,6 @@ class ToolRunner:
             "model": answer.model,
             "acl_filter": ACL_FILTER_LAYER,
         }
+        if fallback_reason:
+            summary["fallback_reason"] = fallback_reason
         return answer, validated, summary

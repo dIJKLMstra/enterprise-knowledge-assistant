@@ -32,12 +32,33 @@ FIXED_SEQUENCE: tuple[str, ...] = ("search_documents", "answer_with_citations")
 DEFAULT_TOP_K = 5
 
 
-class OrchestrationError(RuntimeError):
-    """固定序列在某一 step 失败。`events` 是失败前已经产生的轨迹。"""
+@dataclass(frozen=True)
+class ModelUsage:
+    """Confirmed usage, plus reservations for calls whose usage is unknown."""
 
-    def __init__(self, message: str, *, events: tuple[AuditEvent, ...]) -> None:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    budget_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    @property
+    def complete(self) -> bool:
+        return self.budget_tokens == self.total_tokens
+
+
+class OrchestrationError(RuntimeError):
+    """执行失败，保留已有轨迹、用量和可公开的停止原因。"""
+
+    def __init__(self, message: str, *, events: tuple[AuditEvent, ...],
+                 stop_reason: str = "execution_error", usage: ModelUsage | None = None) -> None:
         super().__init__(message)
         self.events = tuple(events)
+        self.stop_reason = stop_reason
+        self.usage = usage or ModelUsage()
+        self.request_id: str | None = None
 
     def trace_json(self) -> str:
         return json.dumps(
@@ -47,12 +68,13 @@ class OrchestrationError(RuntimeError):
 
 @dataclass(frozen=True)
 class OrchestrationResult:
-    """一次固定序列调用的结果。轨迹是深拷贝快照，不随 runner 后续变化。"""
+    """一次执行的结果。轨迹是深拷贝快照，不随 runner 后续变化。"""
 
     question: str
     chunks: tuple[RetrievedChunk, ...]
     answer: Answer
     events: tuple[AuditEvent, ...]
+    usage: ModelUsage | None = None
 
     def trace_json(self) -> str:
         return json.dumps(

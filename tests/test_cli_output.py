@@ -9,9 +9,8 @@ from __future__ import annotations
 import io
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
 
-from app.ask import exit_code, render
+from app.cli_output import exit_code, render
 from app.generate import Answer, Citation
 from app.retrieve import RetrievedChunk
 

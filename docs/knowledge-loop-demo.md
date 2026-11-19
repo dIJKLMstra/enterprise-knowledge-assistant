@@ -24,12 +24,20 @@
 .venv/bin/python -m app.agent "你的问题" --groups public,hr --loop --trace
 ```
 
-CLI 的 groups 是本机演示身份。HTTP /v1/ask 仍然采用原有固定序列。
-循环最多8次工具调用，执行窗口90秒，模型预算24000 tokens，覆盖决策和最终回答。
-工具执行前后检查截止时间，模型等待有截止超时；同步 embedding 的在途调用使用其自身超时。
-重复查询会停止。失败时打印已执行工具轨迹和停止原因。
-跨轮证据仅保存在本次 runner 中，回答只能选择其中最多20个片段。
-引用审计的 search_origins 记录片段来自哪些检索调用。
+CLI 的 groups 是本机演示身份。HTTP 使用 Bearer 凭据，并传 `mode=loop`：
 
-本次调用期间对文档表和片段表持有共享锁，以保持内容及权限一致。
-CLI 关闭事务后释放锁；较长调用可能延迟并发入库操作。
+```bash
+curl -s -X POST localhost:8000/v1/ask \
+  -H 'Authorization: Bearer tok-hr' -H 'Content-Type: application/json' \
+  -d '{"question":"你的问题","mode":"loop","top_k":5}'
+```
+
+循环默认最多 8 次工具调用、90 秒、24,000 tokens，覆盖规划和最终回答。
+模型与 embedding 的等待都受执行预算约束，HTTP 断开会通知执行器取消。
+重复查询会停止；失败保留已执行工具轨迹、停止原因和用量，HTTP 返回可查询的 request ID。
+跨轮证据只在本次 runner 中累积，回答最多选择 20 个片段；search_origins 标识各检索来源。
+
+每次数据库读取使用短事务，模型运行期间不锁定语料表。
+模型接收证据前和最终答案返回前重新检查内容与权限，变化时中止并丢弃答案。
+离线 demo 使用内置不可变资料和模拟数据库响应，不验证真实数据库的并发行为；
+该部分由 `tests/test_loop_service_db.py` 验证。

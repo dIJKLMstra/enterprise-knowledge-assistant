@@ -32,6 +32,12 @@ def generator(actions):
 
 
 class KnowledgeLoopTest(unittest.TestCase):
+    def setUp(self):
+        # These tests isolate model/tool control flow; DB freshness has separate coverage.
+        validation = patch("app.knowledge_loop.validate_evidence")
+        validation.start()
+        self.addCleanup(validation.stop)
+
     def ctx(self, model):
         return ToolContext(Mock(), Mock(), ("public",), model)
 
@@ -75,3 +81,113 @@ class KnowledgeLoopTest(unittest.TestCase):
         with self.assertRaisesRegex(OrchestrationError, "token_limit"):
             run_knowledge_loop(self.ctx(model), "why", limits=LoopLimits(token_budget=1))
         model.complete.assert_not_called()
+
+
+class LoopLifecycleTest(unittest.TestCase):
+    def ctx(self, model):
+        return ToolContext(Mock(), Mock(), ("public",), model)
+
+    def test_usage_includes_planner_and_answer(self):
+        model = generator([search("q"), finish([1]), "回答[1]"])
+        with patch("app.knowledge_loop.validate_evidence"), \
+                patch("app.tools.retrieve", return_value=[chunk(1, "原文")]):
+            result = run_knowledge_loop(self.ctx(model), "q")
+        self.assertEqual((result.usage.prompt_tokens, result.usage.completion_tokens), (90, 60))
+        self.assertEqual(result.usage.budget_tokens, 150)
+        self.assertTrue(result.usage.complete)
+
+    def test_invalid_model_output_keeps_usage_and_stop_reason(self):
+        model = generator(["not JSON"])
+        with self.assertRaises(OrchestrationError) as caught:
+            run_knowledge_loop(self.ctx(model), "q")
+        self.assertEqual(caught.exception.stop_reason, "invalid_action")
+        self.assertEqual(caught.exception.usage.total_tokens, 50)
+        self.assertEqual(caught.exception.events, ())
+
+    def test_missing_model_is_auditable(self):
+        with self.assertRaises(OrchestrationError) as caught:
+            run_knowledge_loop(self.ctx(None), "q")
+        self.assertEqual(caught.exception.stop_reason, "model_unavailable")
+
+    def test_busy_loop_rejects_before_model_work(self):
+        model = generator([])
+        with patch("app.knowledge_loop._LOOP_SLOTS") as slots:
+            slots.acquire.return_value = False
+            with self.assertRaises(OrchestrationError) as caught:
+                run_knowledge_loop(self.ctx(model), "q")
+            slots.release.assert_not_called()
+        self.assertEqual(caught.exception.stop_reason, "loop_busy")
+        model.complete.assert_not_called()
+
+    def test_timeout_keeps_unknown_usage_reservation_and_external_slot(self):
+        import threading
+        from app.knowledge_loop import BudgetedGenerator, LoopStopped
+        release, done = threading.Event(), threading.Event()
+        slots = threading.BoundedSemaphore(1)
+        model = Mock(timeout=10, max_retries=0)
+
+        def blocked(*args, **kwargs):
+            try:
+                release.wait(2)
+                return Answer(text="late", prompt_tokens=1, completion_tokens=1)
+            finally:
+                done.set()
+
+        model.complete.side_effect = blocked
+        budget = BudgetedGenerator(model, LoopLimits(timeout_seconds=0.05))
+        try:
+            with patch("app.knowledge_loop._MODEL_SLOTS", slots):
+                with self.assertRaisesRegex(LoopStopped, "timeout"):
+                    budget.complete([])
+            self.assertFalse(budget.usage.complete)
+            self.assertGreater(budget.usage.budget_tokens, 0)
+            self.assertFalse(slots.acquire(blocking=False), "still-running call must retain its slot")
+        finally:
+            release.set()
+            self.assertTrue(done.wait(2))
+
+    def test_disconnect_cancels_before_any_model_call(self):
+        import threading
+        cancelled = threading.Event()
+        cancelled.set()
+        model = generator([])
+        with self.assertRaises(OrchestrationError) as caught:
+            run_knowledge_loop(self.ctx(model), "q", cancelled=cancelled)
+        self.assertEqual(caught.exception.stop_reason, "cancelled")
+        model.complete.assert_not_called()
+
+    def test_embedding_wait_is_bounded(self):
+        import threading
+        from app.knowledge_loop import BudgetedEmbedder, BudgetedGenerator, LoopStopped
+        release, done = threading.Event(), threading.Event()
+        embedder = Mock()
+
+        def blocked(texts):
+            try:
+                release.wait(2)
+                return [[1.0]]
+            finally:
+                done.set()
+
+        embedder.embed.side_effect = blocked
+        budget = BudgetedGenerator(None, LoopLimits(timeout_seconds=0.05))
+        try:
+            with self.assertRaisesRegex(LoopStopped, "timeout"):
+                BudgetedEmbedder(embedder, budget).embed(["q"])
+        finally:
+            release.set()
+            self.assertTrue(done.wait(2))
+
+
+class EvidenceValidationTest(unittest.TestCase):
+    def test_changed_missing_or_hidden_evidence_is_rejected(self):
+        from app.knowledge_loop import LoopStopped, validate_evidence
+        c = chunk(1, "original")
+        row = (c.chunk_id, c.document_id, c.source_path, c.chunk_index, c.content, c.acl_tags)
+        for rows in ([], [(*row[:4], "changed", row[5])], [(*row[:5], ("hr",))]):
+            with self.subTest(rows=rows):
+                conn = Mock()
+                conn.execute.return_value.fetchall.return_value = rows
+                with self.assertRaisesRegex(LoopStopped, "evidence_changed"):
+                    validate_evidence(ToolContext(conn, Mock(), ("public",)), {1: c})
+                self.assertEqual(conn.execute.call_args.args[1], ([1], ["public"]))

@@ -68,10 +68,21 @@ def main(argv: list[str] | None = None) -> int:
             base_url=settings.deepseek_base_url,
         )
 
+    conn = Mock()
+
+    def execute(sql, params):
+        rows = []
+        if "SELECT c.id" in sql:
+            ids, tags = params
+            rows = [(c.chunk_id, c.document_id, c.source_path, c.chunk_index, c.content, c.acl_tags)
+                    for c in RECORDS if c.chunk_id in ids and set(c.acl_tags) & set(tags)]
+        return Mock(fetchall=lambda: rows)
+
+    conn.execute.side_effect = execute
     with patch("app.tools.retrieve", side_effect=retrieve_demo):
         try:
             result = run_knowledge_loop(
-                ToolContext(Mock(), Mock(), ("public",), model),
+                ToolContext(conn, Mock(), ("public",), model),
                 QUESTION, on_step=print_loop_step,
             )
         except OrchestrationError:

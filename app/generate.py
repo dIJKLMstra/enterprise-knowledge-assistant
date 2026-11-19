@@ -19,8 +19,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-from .embedding import Embedder
-from .retrieve import RetrievedChunk, retrieve
+from .retrieve import RetrievedChunk
 
 RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 CITATION_PATTERN = re.compile(r"\[(\d{1,2})\]")
@@ -275,33 +274,3 @@ def format_citations(answer: Answer) -> str:
             f"（第 {chunk.chunk_index} 块，score={chunk.score:.4f}）"
         )
     return "\n".join(lines)
-
-
-def retrieve_and_answer(
-    question: str,
-    *,
-    conn,
-    embedder: Embedder,
-    generator: DeepSeekGenerator | None,
-    top_k: int = 5,
-    min_score: float | None = 0.0,
-    principal_tags: tuple[str, ...] | list[str] | None,
-) -> tuple[list[RetrievedChunk], Answer]:
-    """供 app.ask CLI 使用的同步检索与生成入口，不产生工具审计轨迹。
-
-    `principal_tags` 没有默认值：让「忘了传身份」在第一次运行就炸成一个 TypeError，
-    而不是默默拿到最小权限、以为自己在做鉴权而实际上什么都没验。
-    显式传 None 仍然允许（语义：调用方明确表示没有身份 → 只有 public）；
-    要表达「什么都看不到」请传空元组。
-    """
-    results = retrieve(
-        conn,
-        embedder,
-        question,
-        top_k=top_k,
-        min_score=min_score,
-        principal_tags=principal_tags,
-    )
-    if generator is None or not results:
-        return results, answer_extractively(results)
-    return results, answer_with_llm(question, results, generator)

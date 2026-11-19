@@ -5,16 +5,16 @@
 ```text
 文档 → ingest → chunking → embedding → PostgreSQL documents / chunks
 
-app.ask CLI → retrieve → generate
 app.agent CLI → run_fixed_sequence → ToolRunner → search → answer
 app.agent --loop → run_knowledge_loop → EvidenceRunner → 模型选择检索或回答
 
-HTTP /v1/ask → identity → service → run_fixed_sequence → audit_store
+HTTP /v1/ask → identity → service → fixed / loop → audit_store
 HTTP /v1/traces → identity → 按凭据指纹校验归属 → audit_store
 HTTP /v1/tasks → identity → tasks 队列 → task_agent → ReimbursementTools
 ```
 
-固定编排仍服务于 HTTP 问答和默认 Agent CLI。自主检索由 `app.agent --loop` 启用，
+默认 Agent CLI 和 HTTP `mode=fixed` 使用固定编排。自主检索由 `app.agent --loop`
+或 HTTP `mode=loop` 启用，
 使用同一工具层并累积任务内证据。报销任务使用独立的持久队列和工具集合。
 
 ## 数据与权限
@@ -31,7 +31,8 @@ HTTP /v1/tasks → identity → tasks 队列 → task_agent → ReimbursementToo
 ## 审计与任务
 
 `audit_runs` / `audit_events` 保存问答结果摘要及工具事件，成功和编排失败都留痕。
-答案正文默认不存，按配置选择保存。轨迹按完整凭据指纹隔离，旧记录没有可信归属时拒绝读取。
+答案正文默认不存，按配置选择保存。记录模式、停止原因、规划与回答的确认用量，
+并单独记录包含未知用量调用预留的预算消耗。轨迹按完整凭据指纹隔离，旧记录没有可信归属时拒绝读取。
 `schema.sql` 的幂等归属列迁移仍用于已有数据库，不能当成无用的旧代码删除。
 
 报销任务状态与步骤写入 PostgreSQL。worker 用 `FOR UPDATE SKIP LOCKED` 领取任务；
@@ -45,7 +46,11 @@ HTTP /v1/tasks → identity → tasks 队列 → task_agent → ReimbursementToo
 - 自主检索默认 8 步、90 秒、24,000 token；重复调用或预算耗尽会中止。
 - 报销任务最多 24 步、12,000 token，每次 worker 执行窗口 20 秒。
 - 服务启动时加载并共享 embedder；每个 HTTP 请求单独连接数据库。
-- 自主检索运行期间锁定 documents/chunks 的证据快照，调用方负责结束事务。
+- 自主检索使用独立只读连接，每次数据库访问结束即 rollback，模型调用期间不持有数据库事务。
+  发送证据前及返回最终答案前检查片段内容、路径和 ACL；变化时以 evidence_changed 中止。
+  已发出的外部请求不能撤回，检查保证的是每个边界时刻的可见性。
+- 每进程最多 4 个自主循环；模型和 embedding 的在途调用各有 4 个槽位，超时后仍占槽直到实际结束。
+  HTTP 断开会设置取消信号；停止后仍完成失败审计并关闭连接。
 - 本地 embedding 使用 bge-m3；生成接口会接收问题和可见片段，自主循环会发送累计证据。
 
 ## 验证与设计记录

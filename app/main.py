@@ -1,27 +1,9 @@
-"""HTTP 服务入口。
+"""HTTP entry point for authenticated knowledge queries, traces and reimbursement tasks.
 
-    GET  /health              存活与库连通性
-    POST /v1/ask              问答（需要 Bearer 凭据）
-    GET  /v1/traces/{id}      取回一次问答的完整轨迹
-    POST /v1/tasks            创建异步差旅报销任务
-    GET  /v1/tasks/{id}       轮询状态及证据
-    POST /v1/tasks/{id}/input 补充行程信息
-    POST /v1/tasks/{id}/confirm 确认草稿并安排模拟提交
-
-## 为什么是 `def` 而不是 `async def`
-
-检索与生成都是阻塞调用（psycopg 同步连接、模型推理、HTTP 请求 DeepSeek）。
-写成 `async def` 再在里面对阻塞调用，会堵住事件循环，并发直接退化成串行。
-写成 `def`，FastAPI 会把它丢进 threadpool，并发可用但每个线程各占一个数据库连接。
-
-演示级就这样。生产该换成异步驱动 + 连接池，或者干脆用同步 WSGI。
-
-## 单进程内的连接模型
-
-每个请求 `connect()` 一次、用完关掉。没有连接池；连接按请求隔离，
-避免不同请求共享事务状态。
-
-成本：一次 TCP + 认证握手，约 1–3 ms，相对 2.6 s 的模型往返可以忽略。
+/v1/ask runs synchronous DB/model work in a worker that owns its connection. The
+async route watches for disconnects and signals loop cancellation; the worker
+persists its audit before closing the connection. Other synchronous endpoints
+use FastAPI's thread pool. Models are initialized once during startup.
 """
 
 from __future__ import annotations
@@ -32,7 +14,7 @@ import os
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .audit_store import fetch_run
@@ -78,7 +60,7 @@ def _startup() -> Settings:
             )
         except GenerationError as exc:
             # 没有生成器不是致命错误：工具层会退到抽取式回答，
-            # 语义与 `app.ask --extractive` 一致。但要在日志里说清楚。
+            # 语义与 `app.agent --extractive` 一致。但要在日志里说清楚。
             log.warning("未启用生成模型，退到抽取式：%s", exc)
     _STATE["generator"] = generator
 
@@ -187,30 +169,58 @@ def health() -> dict:
     }
 
 
-@app.post("/v1/ask")
-def answer_route(
-    request: AskRequest,
-    response: Response,
-    principal: Principal = Depends(_principal),
-) -> dict:
-    """问答。慢 —— 一次 2–5 秒，调用方不要把超时设成 3 秒。
-
-    响应头 `X-Request-Id` 与轨迹里的 `request_id` 一致，拿它去查
-    `GET /v1/traces/{id}`。
-    """
+def _execute_answer(request, principal, cancelled):
+    # The worker owns its connection until completion, even if the client disconnects.
     deps = _deps()
     try:
-        result = answer(deps, principal, request)
-    except OrchestrationError as exc:
-        # 编排失败说明检索或生成坏了，是上游故障而不是调用方错 → 502。
-        log.error("编排失败: %s", exc)
-        raise HTTPException(status_code=502, detail="问答流程失败，详见服务日志") from exc
+        return answer(deps, principal, request, cancelled=cancelled)
     finally:
         try:
             deps.conn.rollback()
+        finally:
             deps.conn.close()
-        except Exception:  # noqa: BLE001
-            log.exception("关闭连接失败")
+
+
+async def _answer_while_connected(request, principal, http_request):
+    cancelled = threading.Event()
+    task = asyncio.create_task(asyncio.to_thread(_execute_answer, request, principal, cancelled))
+    try:
+        while not task.done():
+            await asyncio.wait({task}, timeout=0.1)
+            if not task.done() and await http_request.is_disconnected():
+                cancelled.set()
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        cancelled.set()
+        # Keep the worker alive until it has written the cancellation audit and closed DB.
+        try:
+            await asyncio.shield(task)
+        except (Exception, asyncio.CancelledError):
+            pass
+        raise
+
+
+@app.post("/v1/ask")
+async def answer_route(
+    request: AskRequest,
+    response: Response,
+    http_request: Request,
+    principal: Principal = Depends(_principal),
+) -> dict:
+    """One authenticated endpoint for fixed and loop execution; defaults to fixed."""
+    try:
+        result = await _answer_while_connected(request, principal, http_request)
+    except OrchestrationError as exc:
+        status = {
+            "timeout": 504, "loop_busy": 503, "model_busy": 503,
+            "model_unavailable": 503, "evidence_changed": 409, "cancelled": 499,
+        }.get(exc.stop_reason, 502)
+        log.warning("问答停止 request_id=%s reason=%s", exc.request_id, exc.stop_reason)
+        headers = {"X-Request-Id": exc.request_id} if exc.request_id else None
+        raise HTTPException(status_code=status, detail={
+            "message": "问答未完成，详情可通过 request_id 查询轨迹",
+            "request_id": exc.request_id, "stop_reason": exc.stop_reason,
+        }, headers=headers) from exc
 
     response.headers["X-Request-Id"] = result.request_id
     return to_payload(result)

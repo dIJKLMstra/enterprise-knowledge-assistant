@@ -199,5 +199,77 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(r.status_code, 503)
 
 
+class LoopHttpContractTest(unittest.TestCase):
+    def test_default_mode_and_loop_mode_use_same_identity(self):
+        for mode in (None, "loop"):
+            body = {"question": "q"}
+            if mode:
+                body["mode"] = mode
+            with self.subTest(mode=mode), _Client() as client, \
+                    patch("app.main.answer", return_value=_result()) as business:
+                response = client.post("/v1/ask", json=body,
+                                       headers={"Authorization": "Bearer tok-hr"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(business.call_args.args[2].mode, mode or "fixed")
+                self.assertEqual(business.call_args.args[1].credential_id, TABLE["tok-hr"].credential_id)
+
+    def test_unknown_mode_and_client_budget_overrides_are_rejected(self):
+        for fields in ({"mode": "auto"}, {"mode": "loop", "max_steps": 999},
+                       {"mode": "loop", "groups": ["finance"]}):
+            with self.subTest(fields=fields), _Client() as client, patch("app.main.answer") as business:
+                response = client.post("/v1/ask", json={"question": "q", **fields},
+                                       headers={"Authorization": "Bearer tok-hr"})
+                self.assertEqual(response.status_code, 422)
+                business.assert_not_called()
+
+    def test_loop_requires_authentication(self):
+        with _Client() as client, patch("app.main.answer") as business:
+            response = client.post("/v1/ask", json={"question": "q", "mode": "loop"})
+            self.assertEqual(response.status_code, 401)
+            business.assert_not_called()
+
+    def test_stop_response_has_request_id_and_stable_code(self):
+        from app.orchestrator import OrchestrationError
+        for reason, status in (("timeout", 504), ("loop_busy", 503), ("model_unavailable", 503),
+                               ("evidence_changed", 409), ("step_limit", 502)):
+            error = OrchestrationError("private provider body", events=(), stop_reason=reason)
+            error.request_id = "abcdefgh"
+            with self.subTest(reason=reason), _Client() as client, \
+                    patch("app.main.answer", side_effect=error):
+                response = client.post("/v1/ask", json={"question": "q", "mode": "loop"},
+                                       headers={"Authorization": "Bearer tok-hr"})
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.headers["X-Request-Id"], "abcdefgh")
+                self.assertEqual(response.json()["detail"]["stop_reason"], reason)
+                self.assertNotIn("private provider body", response.text)
+
+
+class DisconnectHandlingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnect_signals_worker_and_waits_for_cleanup(self):
+        import threading
+        from unittest.mock import AsyncMock
+        from app.main import _answer_while_connected
+        from app.orchestrator import OrchestrationError
+        from app.service import AskRequest
+        cleaned_up = threading.Event()
+
+        def execute(request, principal, cancelled):
+            try:
+                if not cancelled.wait(2):
+                    raise AssertionError("disconnect never propagated")
+                raise OrchestrationError("cancelled", events=(), stop_reason="cancelled")
+            finally:
+                cleaned_up.set()
+
+        http_request = Mock()
+        http_request.is_disconnected = AsyncMock(return_value=True)
+        with patch("app.main._execute_answer", side_effect=execute):
+            with self.assertRaises(OrchestrationError) as caught:
+                await _answer_while_connected(AskRequest(question="q", mode="loop"),
+                                             TABLE["tok-hr"], http_request)
+        self.assertEqual(caught.exception.stop_reason, "cancelled")
+        self.assertTrue(cleaned_up.is_set())
+
+
 if __name__ == "__main__":
     unittest.main()

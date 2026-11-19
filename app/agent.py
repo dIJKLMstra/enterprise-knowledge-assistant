@@ -5,9 +5,7 @@
     python -m app.agent "员工年假怎么计算" --groups public,hr --trace
     python -m app.agent "项目延期原因" --groups public --loop
 
-与 `app.ask` 的区别：ask 直接调用 `retrieve()` + 生成函数，不产生轨迹；
-这里走工具层，两步共享同一条可审计轨迹。答案的渲染与退出码判定复用 ask，
-避免两套「什么算失败」的语义漂移。
+所有模式共用工具护栏、答案渲染和退出码。
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ import json
 import sys
 
 from .acl import parse_principal
-from .ask import exit_code, render
+from .cli_output import exit_code, render
 from .config import Settings, default_model_for
 from .db import connect
 from .embedding import build_embedder
@@ -62,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="以 JSON 打印完整轨迹（默认打印每步摘要）",
     )
     parser.add_argument("--loop", action="store_true", help="让模型根据每轮结果自主选择下一步检索或回答")
+    parser.add_argument("--show-chunks", action="store_true", help="打印检索命中的完整原文片段")
+    parser.add_argument("--fallback-extractive", action="store_true",
+                        help="固定模式下，生成调用失败时显式退回原文摘录并记录兜底原因")
     return parser
 
 
@@ -86,6 +87,8 @@ def render_trace(events: tuple[AuditEvent, ...], *, as_json: bool = False) -> No
             f" {event.elapsed_ms:8.1f}ms  {event.reason}"
         )
         summary = event.summary
+        if summary.get("fallback_reason"):
+            print(f"      已退回原文摘录: {summary['fallback_reason']}")
         if event.tool == "search_documents" and "result_count" in summary:
             print(
                 f"      结果 {summary['result_count']} 块  chunk_ids="
@@ -101,6 +104,8 @@ def render_trace(events: tuple[AuditEvent, ...], *, as_json: bool = False) -> No
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.loop and (args.extractive or args.fallback_extractive):
+        return _fail("--loop 不能与 --extractive 或 --fallback-extractive 同用")
     question = " ".join(args.question).strip()
     if not question:
         return _fail("问题不能为空")
@@ -162,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             principal_tags=principal_tags,
             generator=generator,
             min_score=args.min_score,
+            fallback_extractive=args.fallback_extractive,
         )
         print(
             f"embedding: {embedder.name} (dim={embedder.dim})  top_k={top_k}  "
@@ -182,7 +188,13 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"检索命中 {len(result.chunks)} 块:")
     print(describe(list(result.chunks)))
+    if args.show_chunks:
+        for rank, item in enumerate(result.chunks, start=1):
+            print(f"\n----- [{rank}] {item.label} -----")
+            print(item.content)
     render(question, result.answer)
+    if result.usage is not None:
+        print(f"本次总用量（规划 + 回答）: {result.usage.total_tokens} tokens")
     render_trace(result.events, as_json=args.trace)
     return exit_code(result.answer)
 

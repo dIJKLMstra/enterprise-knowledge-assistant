@@ -32,8 +32,8 @@
     test_no_results_says_not_covered          断言硬编码字符串，与实现无关
     test_refusal_is_not_unsupported           防误报，方向与「防越界」相反
     test_never_invents_citation_beyond_results len(citations) == 1 近乎同义反复
-    test_ask.test_unsupported_answer_fails     手工构造 Answer，只测 exit_code
-    test_ask.test_invalid_refs_are_surfaced    手工构造 Answer，只测渲染字符串
+    test_cli_output.test_unsupported_answer_fails     手工构造 Answer，只测 exit_code
+    test_cli_output.test_invalid_refs_are_surfaced    手工构造 Answer，只测渲染字符串
 
 `test_acl_filter_happens_before_limit` 虽然不计入，仍应保持常绿：它是
 「ACL 先于 LIMIT」这条不变量的唯一守卫（见 docs/adr/0003）。

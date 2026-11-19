@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS audit_runs (
 -- Existing rows have no reliable credential owner: leave NULL and deny HTTP access.
 -- Idempotent migration for databases created before credential-scoped traces.
 ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS credential_id TEXT;
+ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'fixed';
+ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS stop_reason TEXT;
+-- NULL identifies historical runs without budget accounting.
+ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS budget_tokens INTEGER;
 
 CREATE TABLE IF NOT EXISTS audit_events (
     id         BIGSERIAL PRIMARY KEY,

@@ -39,7 +39,7 @@ probe() {
   code_a=$?
   out_u="$(cd "$dir" && PYTHONPATH="$dir" "$PY" -m unittest \
     tests.test_acl tests.test_tools tests.test_orchestrator tests.test_agent \
-    tests.test_ask tests.test_identity 2>&1)"
+    tests.test_cli_output tests.test_identity 2>&1)"
   code_u=$?
 
   local combined
@@ -337,7 +337,7 @@ try orch-trace-not-snapshot \
 
 # 「有结论但无依据」退出码 0：幻觉被当成成功，CI 与告警全部失效。
 try cli-unsupported-exit-zero \
-  app/ask.py \
+  app/cli_output.py \
   '    return 1 if answer.unsupported else 0' \
   '    return 0' \
   2
@@ -384,7 +384,7 @@ echo
 if [ "$fail" -eq 0 ]; then
   echo "结论: ${TOTAL_MUTATIONS}/${TOTAL_MUTATIONS} 变异全部被检出（baseline 绿、无连接类错误）。"
   echo "分层: 工具层 14 + ACL/检索/生成 6 + 编排与 CLI 8 + 服务层身份 2。"
-  echo "探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_ask/test_identity。"
+  echo "探针 = 14 条对抗用例 + test_acl/test_tools/test_orchestrator/test_agent/test_cli_output/test_identity。"
 else
   echo "结论: 有变异未被检出、或锚点失效、或环境异常，需要修正。" >&2
 fi
