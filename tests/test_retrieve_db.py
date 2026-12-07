@@ -23,6 +23,7 @@ from app.db import ensure_schema
 from app.embedding import FakeEmbedder
 from app.ingest import IngestParams, ingest_file
 from app.retrieve import RetrievalError, retrieve
+from app.sources import read_source, source_url
 
 URL = os.getenv("EKA_TEST_DATABASE_URL")
 DIM = 128
@@ -76,6 +77,28 @@ class RetrieveDbTest(unittest.TestCase):
         )
 
     # ---------- 基础检索 ----------
+
+    def test_source_survives_reimport_but_respects_revocation_and_text_changes(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        chunk = retrieve(self.conn, self.embedder, "年假", top_k=1,
+                         min_score=None, principal_tags=("hr",))[0]
+        link = urlsplit(source_url(chunk))
+        key, index = link.path.rsplit("/", 2)[1:]
+        version = parse_qs(link.query)["version"][0]
+
+        def read(tags):
+            return read_source(self.conn, key, int(index), version, tags)
+
+        self.assertEqual(read(("hr",))["content"], chunk.content)
+        self.assertIsNone(read(("public",)))
+        self.conn.execute("UPDATE documents SET acl_tags = '{}' WHERE id = %s", (chunk.document_id,))
+        self.assertIsNone(read(("hr",)))
+        ingest_file(self.conn, Path(chunk.source_path), self.embedder, self.params,
+                    force=True, default_acl=("hr",))
+        self.assertEqual(read(("hr",))["content"], chunk.content)
+        self._ingest("hr.md", "# 休假制度\n\n条款已经更新。", acl=("hr",))
+        self.assertIsNone(read(("hr",)))
 
     def test_returns_ranked_results(self):
         results = retrieve(

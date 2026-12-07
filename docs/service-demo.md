@@ -218,7 +218,8 @@ loop 包括所有规划调用和最终回答。`budget_used` 包含未取得可�
 | 502 | step_limit、token_limit、repeated_call、invalid_action、model_error 等 |
 | 499 | cancelled：客户端已断开，服务器完成取消审计（断开的客户端收不到响应） |
 
-目前返回一次性 JSON，没有 SSE。loop 默认最长 90 秒，代理和客户端应留出连接及审计时间。
+默认返回一次性 JSON。调试者发送 `Accept: application/x-ndjson` 可获取实时步骤，最后一条事件为 `answer` 或 `error`。
+loop 默认最长 90 秒，代理和客户端应留出连接及审计时间。
 取消信号在模型/embedding 等待期间每 100ms 检查；单次数据库查询最多等待 5 秒。
 已经在外部执行的调用无法强行撤销，但不会继续使用其迟到结果，其并发槽位保留至调用结束。
 模型等待期间不持有语料表共享锁，更新可以并发完成；每次发送证据及返回答案前重新校验。

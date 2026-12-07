@@ -28,6 +28,7 @@ from .identity import Principal
 from .knowledge_loop import run_knowledge_loop
 from .orchestrator import ModelUsage, OrchestrationError, run_fixed_sequence
 from .retrieve import RetrievedChunk
+from .sources import source_url
 from .tools import ToolContext
 
 
@@ -77,7 +78,7 @@ class AnswerResult:
     usage: ModelUsage | None = None
 
 
-def answer(deps: Deps, principal: Principal, request: AskRequest, *, cancelled=None) -> AnswerResult:
+def answer(deps: Deps, principal: Principal, request: AskRequest, *, cancelled=None, on_progress=None) -> AnswerResult:
     """执行所选问答模式并落审计。失败时也写一条 status='error' 的轨迹。
 
     不吞异常：编排失败会继续往上抛，路由层按停止原因选择 HTTP 状态码。但写轨迹在抛之前完成 ——
@@ -92,6 +93,7 @@ def answer(deps: Deps, principal: Principal, request: AskRequest, *, cancelled=N
         principal_tags=principal.tags,
         generator=deps.generator,
         min_score=deps.min_score,
+        on_progress=on_progress if principal.can_debug else None,
     )
 
     try:
@@ -165,7 +167,7 @@ def answer(deps: Deps, principal: Principal, request: AskRequest, *, cancelled=N
     )
 
 
-def to_payload(result: AnswerResult) -> dict:
+def to_payload(result: AnswerResult, *, include_trace: bool = False) -> dict:
     """转成 HTTP 响应体。
 
     引用里带 `source` 与 `chunk_index`：调用方要能自己核对「这句话出自哪一块」。
@@ -189,6 +191,7 @@ def to_payload(result: AnswerResult) -> dict:
                 "index": c.index,
                 "source": c.chunk.source_path.rsplit("/", 1)[-1],
                 "chunk_index": c.chunk.chunk_index,
+                "source_url": source_url(c.chunk),
                 "score": round(c.chunk.score, 4),
             }
             for c in result.answer.citations
@@ -210,5 +213,5 @@ def to_payload(result: AnswerResult) -> dict:
                 "reason": e.reason,
             }
             for e in result.events
-        ],
+        ] if include_trace else [],
     }

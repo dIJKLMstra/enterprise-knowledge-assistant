@@ -95,7 +95,7 @@ class PersistenceAdversarialTest(unittest.TestCase):
                          question='q', status='ok', latency_ms=1, **kwargs)
 
     def test_same_tags_different_tokens_cannot_read_persisted_trace(self):
-        table = parse_principals_env('alice-secret=public;bob-secret=public')
+        table = parse_principals_env('alice-secret=public;bob-secret=public', debug_tokens='alice-secret;bob-secret')
         rid = uuid.uuid4().hex
         owner = resolve('Bearer alice-secret', table)
         record(self.conn, RunRecord(request_id=rid, principal_name=owner.name,

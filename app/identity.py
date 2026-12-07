@@ -57,12 +57,13 @@ class Principal:
     name: str
     tags: tuple[str, ...]
     credential_id: str = ""
+    can_debug: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tags", normalize_tags(self.tags))
 
 
-def parse_principals_env(raw: str | None) -> dict[str, Principal]:
+def parse_principals_env(raw: str | None, *, debug_tokens: str = "") -> dict[str, Principal]:
     """解析 `token=tag1,tag2;token2=tag3`。
 
     故意不支持「token 里含 `=` 或 `;`」：演示配置写错时应该立刻报错，
@@ -70,6 +71,7 @@ def parse_principals_env(raw: str | None) -> dict[str, Principal]:
     """
     if not raw:
         return {}
+    debuggers = {item.strip() for item in debug_tokens.split(";") if item.strip()}
     table: dict[str, Principal] = {}
     for entry in raw.split(";"):
         entry = entry.strip()
@@ -91,13 +93,14 @@ def parse_principals_env(raw: str | None) -> dict[str, Principal]:
             name=f"token:{token[:4]}…",
             tags=normalize_tags(tags),
             credential_id=hashlib.sha256(token.encode()).hexdigest(),
+            can_debug=token in debuggers,
         )
     return table
 
 
 def load_table() -> dict[str, Principal]:
     """从环境变量读凭据表。空表意味着服务拒绝对外提供问答（fail-closed）。"""
-    return parse_principals_env(os.getenv(PRINCIPALS_ENV))
+    return parse_principals_env(os.getenv(PRINCIPALS_ENV), debug_tokens=os.getenv("EKA_DEBUG_TOKENS", ""))
 
 
 def resolve(authorization: str | None, table: dict[str, Principal] | None = None) -> Principal:

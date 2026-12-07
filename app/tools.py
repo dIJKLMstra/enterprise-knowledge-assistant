@@ -18,7 +18,7 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass, field
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -173,6 +173,7 @@ class ToolContext:
     generator: DeepSeekGenerator | None = None
     min_score: float | None = 0.0
     fallback_extractive: bool = False
+    on_progress: Callable[[dict], None] | None = None
 
     def __post_init__(self) -> None:
         if self.principal_tags is None:
@@ -238,6 +239,7 @@ class ToolRunner:
         """执行一次工具调用。**任何**失败（包括参数容器类型不对）都会先写入轨迹。"""
         index = len(self._events)
         started = time.perf_counter()
+        publish = self._ctx.on_progress
 
         # 先给 model_args 一个能安全序列化的副本。容器本身类型不对时，
         # 这段就是轨迹里唯一能说明「模型到底传了什么」的证据。
@@ -285,6 +287,11 @@ class ToolRunner:
                 )
             )
 
+            if publish and decision != "ok":
+                publish({"type": "step", "index": index, "state": "error", "decision": decision,
+                         "tool": tool if tool in ("search_documents", "answer_with_citations") else "unknown",
+                         "elapsed_ms": round(self._events[-1].elapsed_ms)})
+
         # 0. 容器与工具名类型（在碰任何业务逻辑之前）
         if not container_ok:
             record(
@@ -325,6 +332,10 @@ class ToolRunner:
             raise InvalidToolArgs(f"缺少必填参数: {missing}")
 
         # 4. 分派
+        if publish:
+            query = raw_args.get("query")
+            publish({"type": "step", "index": index, "tool": tool, "state": "running",
+                     "query": query[:2000] if isinstance(query, str) else ""})
         try:
             value, validated, summary = self._dispatch(tool, raw_args, record)
         except (InvalidToolArgs, PermissionDenied):
@@ -334,6 +345,17 @@ class ToolRunner:
             raise ToolFailure(f"工具 {tool} 执行失败: {exc}") from exc
 
         record("ok", "执行完成", validated=validated, summary=summary)
+        if publish:
+            update = {"type": "step", "index": index, "tool": tool, "state": "done",
+                      "elapsed_ms": round(self._events[-1].elapsed_ms)}
+            if tool == "search_documents":
+                update["sources"] = [
+                    {"file": item.source_path.rsplit("/", 1)[-1], "segment": item.chunk_index + 1}
+                    for item in value
+                ]
+            elif tool == "answer_with_citations":
+                update.update(citations=len(value.citations), refused=value.refused, generated=value.generated)
+            publish(update)
         return value
 
     def _dispatch(self, tool: str, args: dict, record) -> tuple[Any, dict, dict]:

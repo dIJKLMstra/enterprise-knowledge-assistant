@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>制度问答 · 企业知识助手</title>
+  <link rel="stylesheet" href="/assets/ask.css">
+  <script src="/assets/ask.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="bar">
+      <div class="brand"><span class="book" aria-hidden="true"></span>企业知识助手</div>
+      <label class="identity">访问凭据
+        <input id="token" form="ask" type="password" placeholder="输入 Bearer token" autocomplete="off" spellcheck="false" required>
+      </label>
+    </div>
+  </header>
+  <main>
+    <h1>制度问答</h1>
+    <p class="intro">查询你有权查看的制度，点击回答中的引用即可核对原文。</p>
+    <form id="ask">
+      <label class="field-label" for="question">你的问题</label>
+      <textarea id="question" rows="3" maxlength="2000" placeholder="例如，预订会议室需要提前多久？" required></textarea>
+      <div class="form-footer">
+        <label class="mode">检索方式
+          <select id="mode">
+            <option value="fixed">单次检索</option>
+            <option value="loop">多轮检索</option>
+          </select>
+        </label>
+        <button id="send" class="primary" type="submit">发送问题 <span aria-hidden="true">↗</span></button>
+      </div>
+    </form>
+    <details id="debug-trace" hidden open>
+      <summary>执行过程 <span id="trace-mode"></span></summary>
+      <ol id="trace-steps"></ol>
+      <p id="trace-state" role="status"></p>
+    </details>
+    <section class="result" aria-labelledby="answer-title">
+      <h2 id="answer-title">回答</h2>
+      <p id="status" role="status">等待提问</p>
+      <div id="answer" aria-live="polite"></div>
+      <section id="sources" aria-labelledby="sources-title" hidden>
+        <h3 id="sources-title">引用来源</h3>
+        <ul id="source-list"></ul>
+      </section>
+    </section>
+  </main>
+  <dialog id="reader" aria-labelledby="reader-title">
+    <div class="reader-bar">
+      <span>引用原文</span>
+      <form method="dialog"><button class="close" aria-label="关闭原文">关闭 ×</button></form>
+    </div>
+    <h2 id="reader-title"></h2>
+    <p id="location"></p>
+    <p id="reader-status" role="status"></p>
+    <div id="passage"></div>
+  </dialog>
+</body>
+</html>

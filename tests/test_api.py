@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import Mock, patch
 
@@ -18,7 +19,7 @@ from app.retrieve import RetrievedChunk
 from app.service import AnswerResult
 from app.tools import AuditEvent
 
-TABLE = parse_principals_env("tok-hr=public,hr;tok-fin=finance")
+TABLE = parse_principals_env("tok-hr=public,hr;tok-fin=finance", debug_tokens="tok-hr")
 
 
 def _chunk() -> RetrievedChunk:
@@ -132,6 +133,84 @@ class BodyWhitelistTest(unittest.TestCase):
 
 
 class AskContractTest(unittest.TestCase):
+    def test_regular_user_cannot_enable_trace_by_requesting_stream(self):
+        headers = {"Authorization": "Bearer tok-fin", "Accept": "application/x-ndjson"}
+        with _Client() as client, patch("app.main.answer", return_value=_result()):
+            reply = client.post("/v1/ask", json={"question": "q"}, headers=headers)
+            self.assertEqual(reply.json()["trace"], [])
+            with patch("app.main.fetch_run") as fetch:
+                self.assertEqual(client.get("/v1/traces/abc12345", headers=headers).status_code, 403)
+                fetch.assert_not_called()
+
+    def test_debugger_live_fixed_steps_are_real_and_exclude_raw_payloads(self):
+        from app.service import answer as ask
+        headers = {"Authorization": "Bearer tok-hr", "Accept": "application/x-ndjson"}
+        with _Client() as client, patch.dict("app.main._STATE", {"generator": None}), \
+                patch("app.main.answer", wraps=ask), patch("app.service.record"), \
+                patch("app.tools.retrieve", return_value=[_chunk()]) as retrieve:
+            response = client.post("/v1/ask", json={"question": "检索词"}, headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("application/x-ndjson", response.headers["content-type"])
+        events = [json.loads(line) for line in response.iter_lines() if line]
+        self.assertEqual([e["type"] for e in events], ["start", "step", "step", "step", "step", "answer"])
+        self.assertEqual(events[1]["query"], "检索词")
+        self.assertEqual(events[2]["sources"], [{"file": "it-security.md", "segment": 1}])
+        self.assertFalse(events[4]["generated"])
+        self.assertEqual(events[4]["citations"], 1)
+        self.assertNotIn("密码每 180", json.dumps(events[:-1], ensure_ascii=False))
+        self.assertEqual(retrieve.call_args.kwargs["principal_tags"], ("public", "hr"))
+
+    def test_failed_search_stream_reports_its_step_before_stopping(self):
+        headers = {"Authorization": "Bearer tok-hr", "Accept": "application/x-ndjson"}
+        with _Client() as client, patch("app.service.record"), \
+                patch("app.tools.retrieve", side_effect=RuntimeError("private backend detail")):
+            response = client.post("/v1/ask", json={"question": "会议室"}, headers=headers)
+        events = [json.loads(line) for line in response.iter_lines() if line]
+        self.assertEqual([e["type"] for e in events], ["start", "step", "step", "error"])
+        self.assertEqual(events[1]["index"], events[2]["index"])
+        self.assertEqual((events[2]["tool"], events[2]["state"]), ("search_documents", "error"))
+        self.assertTrue(events[-1]["request_id"])
+        self.assertNotIn("private backend detail", response.text)
+
+    def test_debug_stream_can_stop_before_first_tool(self):
+        from app.orchestrator import OrchestrationError
+        error = OrchestrationError("private provider detail", events=(), stop_reason="model_unavailable")
+        error.request_id = "abc12345"
+        with _Client() as client, patch("app.main.answer", side_effect=error):
+            response = client.post("/v1/ask", json={"question": "q", "mode": "loop"},
+                                   headers={"Authorization": "Bearer tok-hr", "Accept": "application/x-ndjson"})
+        events = [json.loads(line) for line in response.iter_lines() if line]
+        self.assertEqual([e["type"] for e in events], ["start", "error"])
+        self.assertEqual(events[-1]["stop_reason"], "model_unavailable")
+        self.assertNotIn("private provider detail", response.text)
+
+    def test_question_page_and_assets(self):
+        with _Client() as client:
+            page = client.get("/")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('id="question"', page.text)
+            for url in ("/assets/ask.css", "/assets/ask.js"):
+                self.assertEqual(client.get(url).status_code, 200)
+
+    def test_citation_reads_the_exact_text_with_current_credentials(self):
+        chunk = _chunk()
+        with _Client() as client, patch("app.main.answer", return_value=_result()):
+            headers = {"Authorization": "Bearer tok-hr"}
+            citation = client.post("/v1/ask", json={"question": "密码多久换一次"},
+                                   headers=headers).json()["citations"][0]
+            url = citation["source_url"]
+            self.assertEqual(client.get(url).status_code, 401)
+            with patch("app.main.connect") as connect:
+                query = connect.return_value.execute
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, chunk.content)
+                response = client.get(url, headers=headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-store", response.headers["cache-control"])
+                self.assertEqual(response.json()["content"], chunk.content)
+                self.assertEqual(query.call_args.args[1][1], ["public", "hr"])
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, "更新版条款")
+                self.assertEqual(client.get(url, headers=headers).status_code, 404)
+
     def test_happy_path_shape(self):
         with _Client() as c, patch("app.main.answer", return_value=_result()) as fake:
             r = c.post("/v1/ask", json={"question": "密码多久换一次"},

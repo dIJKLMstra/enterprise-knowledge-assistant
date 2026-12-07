@@ -9,7 +9,7 @@ app.agent CLI → run_fixed_sequence → ToolRunner → search → answer
 app.agent --loop → run_knowledge_loop → EvidenceRunner → 模型选择检索或回答
 
 HTTP /v1/ask → identity → service → fixed / loop → audit_store
-HTTP /v1/traces → identity → 按凭据指纹校验归属 → audit_store
+HTTP /v1/traces → identity → 检查调试权限及凭据归属 → audit_store
 HTTP /v1/tasks → identity → tasks 队列 → task_agent → ReimbursementTools
 ```
 
@@ -29,6 +29,8 @@ HTTP /v1/tasks → identity → tasks 队列 → task_agent → ReimbursementToo
 - HTTP 只信任 Bearer 凭据解析的身份，拒绝请求体自报标签。CLI 标签用于本地调试。
 
 ## 审计与任务
+
+服务端通过 `EKA_DEBUG_TOKENS` 为已有凭据授予调试权限。问答页请求 NDJSON，调试者在同一个 HTTP 响应内收到实际工具开始、完成和最终回答或错误。普通凭据收到常规问答 JSON，轨迹列表为空。审计继续独立落库。
 
 `audit_runs` / `audit_events` 保存问答结果摘要及工具事件，成功和编排失败都留痕。
 答案正文默认不存，按配置选择保存。记录模式、停止原因、规划与回答的确认用量，

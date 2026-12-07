@@ -13,18 +13,23 @@ import logging
 import os
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 
 from .audit_store import fetch_run
 from .config import Settings
 from .db import connect, ensure_schema
+from .debug_stream import MEDIA_TYPE, stream_answer
 from .embedding import build_embedder
 from .generate import DeepSeekGenerator, GenerationError
 from .identity import IdentityError, Principal, load_table, resolve
 from .orchestrator import OrchestrationError
 from .service import AskRequest, Deps, answer, to_payload
+from .sources import read_source
 
 from .tasks import task_router, worker
 
@@ -106,6 +111,13 @@ def embedder_dim() -> int:
 
 
 app = FastAPI(title="Enterprise Knowledge Agent", version="0.2.0", lifespan=lifespan)
+WEB_DIR = FilePath(__file__).with_name("web")
+app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def question_page() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
 
 
 _bearer = HTTPBearer(auto_error=False)
@@ -125,7 +137,7 @@ def _principal(
         raise HTTPException(status_code=401, detail="身份验证失败") from exc
 
 
-def _task_connection():
+def _request_connection():
     conn = connect(_STATE["settings"].database_url)
     try:
         yield conn
@@ -133,7 +145,24 @@ def _task_connection():
         conn.close()
 
 
-app.include_router(task_router(_principal, _task_connection))
+app.include_router(task_router(_principal, _request_connection))
+
+
+@app.get("/v1/sources/{source_key}/{chunk_index}")
+def source_route(
+    response: Response,
+    source_key: str = Path(pattern=r"^[a-f0-9]{64}$"),
+    chunk_index: int = Path(ge=0, le=2147483647),
+    version: str = Query(pattern=r"^[a-f0-9]{64}$"),
+    principal: Principal = Depends(_principal),
+    conn=Depends(_request_connection),
+) -> dict:
+    headers = {"Cache-Control": "private, no-store"}
+    passage = read_source(conn, source_key, chunk_index, version, principal.tags)
+    if passage is None:
+        raise HTTPException(404, "原文已更新、已移除或当前凭据无权查看。", headers=headers)
+    response.headers.update(headers)
+    return passage
 
 
 def _deps() -> Deps:
@@ -169,11 +198,11 @@ def health() -> dict:
     }
 
 
-def _execute_answer(request, principal, cancelled):
+def _execute_answer(request, principal, cancelled, on_progress=None):
     # The worker owns its connection until completion, even if the client disconnects.
     deps = _deps()
     try:
-        return answer(deps, principal, request, cancelled=cancelled)
+        return answer(deps, principal, request, cancelled=cancelled, on_progress=on_progress)
     finally:
         try:
             deps.conn.rollback()
@@ -208,6 +237,10 @@ async def answer_route(
     principal: Principal = Depends(_principal),
 ) -> dict:
     """One authenticated endpoint for fixed and loop execution; defaults to fixed."""
+    accepted = {part.strip() for part in http_request.headers.get("accept", "").split(",")}
+    if principal.can_debug and MEDIA_TYPE in accepted:
+        return stream_answer(request.mode, lambda cancelled, publish:
+                             _execute_answer(request, principal, cancelled, publish))
     try:
         result = await _answer_while_connected(request, principal, http_request)
     except OrchestrationError as exc:
@@ -223,7 +256,7 @@ async def answer_route(
         }, headers=headers) from exc
 
     response.headers["X-Request-Id"] = result.request_id
-    return to_payload(result)
+    return to_payload(result, include_trace=principal.can_debug)
 
 
 @app.get("/v1/traces/{request_id}")
@@ -236,6 +269,8 @@ def trace_route(
     只允许发起凭据读取轨迹，以完整凭据指纹判定归属，不按组标签放行。
     旧记录没有可信的凭据归属，拒绝通过 HTTP 读取，不回退到名称或组匹配。
     """
+    if not principal.can_debug:
+        raise HTTPException(403, "查看执行轨迹需要调试者权限")
     deps = _deps()
     try:
         run = fetch_run(deps.conn, request_id)

@@ -70,11 +70,24 @@ curl -s -X POST localhost:8000/v1/ask \
 .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 
+服务启动后，在浏览器打开 [制度问答页](http://localhost:8000/)。输入已配置的 Bearer token，
+选择单次或多轮检索并发送问题。点击答案中的编号或下方的引用，可查看本次引用的完整 Markdown / TXT 原文片段。
+每次打开都会校验当前文档权限及片段内容，引用失效时页面会提示。页面使用从 1 开始的片段序号，API 的 `chunk_index` 从 0 开始。
+
+调试者提问时，网页会逐步显示检索词、命中片段的文件名和位置、工具耗时、引用数量及停止原因。
+本机演示可使用以下配置，重启 API 后在问答页输入 `trace-demo`。两个凭据都只能查公共文档。
+
+```dotenv
+EKA_PRINCIPALS="demo-token=public;trace-demo=public"
+EKA_DEBUG_TOKENS="trace-demo"
+```
+
 | 接口 | 用途 |
 | --- | --- |
 | `GET /health` | 存活与数据库连通性 |
+| `GET /v1/sources/{source_key}/{chunk_index}?version=…` | 使用回答中返回的 `citations[].source_url` 和 Bearer 凭据读取对应原文 |
 | `POST /v1/ask` | 问答；`question`、可选 `top_k`（1–20）和 `mode`（fixed / loop） |
-| `GET /v1/traces/{request_id}` | 读取发起凭据拥有的问答轨迹 |
+| `GET /v1/traces/{request_id}` | 调试者读取自己发起的问答轨迹 |
 | `POST /v1/tasks` | 创建差旅报销任务 |
 | `GET /v1/tasks/{task_id}` | 读取状态、草稿和证据 |
 | `POST /v1/tasks/{task_id}/input` | 按当前 revision 补充行程 |
@@ -108,8 +121,8 @@ curl -s -X POST localhost:8000/v1/ask \
   -d '{"question":"员工离职前后需要完成哪些交接","mode":"loop","top_k":5}'
 ```
 
-响应仍为一次性 JSON，`tokens` 包含规划和回答的总用量。失败响应携带 `request_id`、
-`stop_reason` 和 `X-Request-Id`，可查询已落库的轨迹。HTTP 客户端不能覆盖服务端预算。
+默认响应为一次性 JSON，`tokens` 包含规划和回答的总用量。失败响应携带 `request_id`、
+`stop_reason` 和 `X-Request-Id`，调试者可查询自己的已落库轨迹。HTTP 客户端不能覆盖服务端预算。
 
 默认最多 8 次工具调用、90 秒、24,000 token；重复调用、未知引用和超预算会终止。
 循环的引用只允许来自本次任务已检索且通过 ACL 校验的证据。
@@ -171,6 +184,7 @@ acl: hr
 | `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | 生成模型配置 |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` | 远程 embedding 配置 |
 | `EKA_PRINCIPALS` | 服务端 token 与标签映射 |
+| `EKA_DEBUG_TOKENS` | 拥有调试权限的凭据，默认关闭，与文档组标签独立 |
 | `EKA_STORE_ANSWER_TEXT` | 默认 0，问答审计只存答案 hash；设 1 保存正文 |
 
 Compose 只转发 `docker-compose.yml` 中显式列出的变量。需要额外配置时使用 Compose override。

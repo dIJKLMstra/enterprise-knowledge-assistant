@@ -22,7 +22,7 @@ class TraceOwnershipTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
 
     def test_matching_display_name_and_tags_do_not_grant_access(self):
-        table = parse_principals_env('same-alice=public;same-bob=public')
+        table = parse_principals_env('same-alice=public;same-bob=public', debug_tokens='same-alice;same-bob')
         run = {'principal_name': table['same-alice'].name, 'principal_tags': ['public'],
                'credential_id': table['same-alice'].credential_id}
         with _Client() as client, patch.dict('app.main._STATE', {'principals': table}), \
@@ -31,7 +31,7 @@ class TraceOwnershipTest(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_owner_access_uses_credential_not_current_tags_and_hides_fingerprint(self):
-        table = parse_principals_env('alice=finance')
+        table = parse_principals_env('alice=finance', debug_tokens='alice')
         run = {'principal_tags': ['public'], 'credential_id': table['alice'].credential_id}
         with _Client() as client, patch.dict('app.main._STATE', {'principals': table}), \
                 patch('app.main.fetch_run', return_value=run):
@@ -46,7 +46,7 @@ class ServiceOwnershipPersistenceTest(unittest.TestCase):
         db_url = os.environ['EKA_TEST_DATABASE_URL']
         with connect(db_url) as conn:
             ensure_schema(conn, 1024, with_index=False)
-        table = parse_principals_env('alice=public;bob=public')
+        table = parse_principals_env('alice=public;bob=public', debug_tokens='alice;bob')
         for failure in (False, True):
             with self.subTest(failure=failure):
                 rid = uuid.uuid4()

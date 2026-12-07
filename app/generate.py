@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .retrieve import RetrievedChunk
 
@@ -252,7 +253,9 @@ def answer_extractively(results: list[RetrievedChunk], *, limit: int = 3) -> Ans
     citations = []
     for rank, item in enumerate(picked, start=1):
         snippet = " ".join(item.content.split())[:300]
-        lines.append(f"[{rank}] {item.source_path}（第 {item.chunk_index} 块）：{snippet}")
+        path = Path(item.source_path)
+        source = path.name if path.is_absolute() else item.source_path
+        lines.append(f"[{rank}] {source}（第 {item.chunk_index + 1} 个片段）　{snippet}")
         citations.append(Citation(index=rank, chunk=item))
     return Answer(
         text="\n".join(lines),

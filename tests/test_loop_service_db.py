@@ -38,7 +38,7 @@ class LoopServiceDbTest(unittest.TestCase):
         self.admin.execute(f"SET search_path TO {self.schema}, public")
         ensure_schema(self.admin, 64, with_index=False)
         self.embedder = FakeEmbedder(dim=64)
-        self.table = parse_principals_env("alice=public;bob=public;hr=hr")
+        self.table = parse_principals_env("alice=public;bob=public;hr=hr", debug_tokens="alice;bob")
         with tempfile.TemporaryDirectory() as folder:
             for name, tags, body in (("public.md", "public", "项目 A 依赖组件 B。"),
                                      ("secret.md", "hr", "SECRET_HR_ONLY")):
@@ -117,6 +117,20 @@ class LoopServiceDbTest(unittest.TestCase):
                              ("loop", "completed", 150))
             self.assertEqual(len(trace["events"]), 2)
             self.assertNotIn("credential_id", trace)
+
+    def test_live_loop_stream_matches_persisted_call_order_and_usage(self):
+        with self.client(self.model()) as client:
+            response = client.post("/v1/ask", json={"question": "项目 A 为什么延期？", "mode": "loop"},
+                                   headers={"Authorization": "Bearer alice", "Accept": "application/x-ndjson"})
+            events = [json.loads(line) for line in response.iter_lines() if line]
+            self.assertEqual([e["type"] for e in events], ["start", "step", "step", "step", "step", "answer"])
+            answer = events[-1]["data"]
+            trace = client.get("/v1/traces/" + answer["request_id"], headers={"Authorization": "Bearer alice"})
+            completed = [e["tool"] for e in events if e.get("state") == "done"]
+            self.assertEqual(completed, [e["tool"] for e in trace.json()["events"]])
+            self.assertEqual(answer["tokens"]["total"], 150)
+            self.assertTrue(events[2]["sources"])
+            self.assertTrue(all(s["file"] == "public.md" for s in events[2]["sources"]))
 
     def test_malformed_planner_response_still_persists_usage_and_failure_id(self):
         with self.client(self.model(malformed=True)) as client:

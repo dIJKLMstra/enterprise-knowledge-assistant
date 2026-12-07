@@ -41,6 +41,7 @@ services:
       # 默认值只是为了让 `docker compose up` 能立刻演示，且只给了 public：
       # 想把 finance/hr 也演示出来，自己加 token，不要改默认值把权限放大。
       EKA_PRINCIPALS: ${EKA_PRINCIPALS:-demo-token=public}
+      EKA_DEBUG_TOKENS: ${EKA_DEBUG_TOKENS:-}
 
       # 是否把答案正文写进 audit_runs.answer_text。默认关：只存 sha256。
       # 演示需要回放时再开。

@@ -109,6 +109,11 @@ class ExtractiveFallbackTest(unittest.TestCase):
         answer = answer_extractively([_chunk(0)])
         self.assertEqual(len(answer.citations), 1)
 
+    def test_external_source_label_matches_the_reader(self):
+        answer = answer_extractively([_chunk(0, "/external/policies/leave.txt")])
+        self.assertIn("leave.txt（第 1 个片段）", answer.text)
+        self.assertNotIn("/external/", answer.text)
+
 
 class RefusalDetectionTest(unittest.TestCase):
     def test_detects_standard_refusal(self):
