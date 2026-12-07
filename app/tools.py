@@ -350,7 +350,11 @@ class ToolRunner:
                       "elapsed_ms": round(self._events[-1].elapsed_ms)}
             if tool == "search_documents":
                 update["sources"] = [
-                    {"file": item.source_path.rsplit("/", 1)[-1], "segment": item.chunk_index + 1}
+                    {
+                        "file": item.source_path.rsplit("/", 1)[-1],
+                        "segment": item.chunk_index + 1,
+                        "source_location": item.source_location,
+                    }
                     for item in value
                 ]
             elif tool == "answer_with_citations":

@@ -29,6 +29,7 @@ class RetrievedChunk:
     content: str
     score: float
     acl_tags: tuple[str, ...] = ()
+    source_location: str | None = None
 
     @property
     def label(self) -> str:
@@ -89,6 +90,7 @@ def retrieve(
                        d.title           AS title,
                        c.chunk_index     AS chunk_index,
                        c.content         AS content,
+                       c.source_location AS source_location,
                        d.acl_tags        AS acl_tags,
                        1 - (c.embedding <=> %s::vector) AS score
                 FROM chunks c

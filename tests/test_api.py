@@ -154,7 +154,7 @@ class AskContractTest(unittest.TestCase):
         events = [json.loads(line) for line in response.iter_lines() if line]
         self.assertEqual([e["type"] for e in events], ["start", "step", "step", "step", "step", "answer"])
         self.assertEqual(events[1]["query"], "检索词")
-        self.assertEqual(events[2]["sources"], [{"file": "it-security.md", "segment": 1}])
+        self.assertEqual(events[2]["sources"], [{"file": "it-security.md", "segment": 1, "source_location": None}])
         self.assertFalse(events[4]["generated"])
         self.assertEqual(events[4]["citations"], 1)
         self.assertNotIn("密码每 180", json.dumps(events[:-1], ensure_ascii=False))
@@ -202,13 +202,13 @@ class AskContractTest(unittest.TestCase):
             self.assertEqual(client.get(url).status_code, 401)
             with patch("app.main.connect") as connect:
                 query = connect.return_value.execute
-                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, chunk.content)
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, chunk.content, None)
                 response = client.get(url, headers=headers)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("no-store", response.headers["cache-control"])
                 self.assertEqual(response.json()["content"], chunk.content)
                 self.assertEqual(query.call_args.args[1][1], ["public", "hr"])
-                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, "更新版条款")
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, "更新版条款", None)
                 self.assertEqual(client.get(url, headers=headers).status_code, 404)
 
     def test_happy_path_shape(self):

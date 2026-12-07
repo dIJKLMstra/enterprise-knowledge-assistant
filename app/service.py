@@ -192,6 +192,7 @@ def to_payload(result: AnswerResult, *, include_trace: bool = False) -> dict:
                 "source": c.chunk.source_path.rsplit("/", 1)[-1],
                 "chunk_index": c.chunk.chunk_index,
                 "source_url": source_url(c.chunk),
+                "source_location": c.chunk.source_location,
                 "score": round(c.chunk.score, 4),
             }
             for c in result.answer.citations

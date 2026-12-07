@@ -29,8 +29,9 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from app.acl import normalize_tags, parse_frontmatter, resolve_document_tags
-from app.chunking import chunk_text
+from app.acl import normalize_tags
+from app.config import Settings
+from app.ingest import ParsedDocument, iter_files, read_document
 from scripts.run_eval import matches
 from app.retrieve import RetrievedChunk
 from app.generate import Answer
@@ -98,7 +99,7 @@ def validate_structure(doc: dict) -> list[str]:
         )
 
     corpus = _load_corpus()
-    acl_of = {name: acl for name, (acl, _) in corpus.items()} if corpus else None
+    acl_of = {name: doc.acl_tags for name, doc in corpus.items()} if corpus else None
     if acl_of is None:
         problems.append(f"读不到语料目录 {CORPUS_DIR}，无法校验 ACL 可见集合")
 
@@ -155,7 +156,9 @@ def validate_structure(doc: dict) -> list[str]:
         banned = expect.get("answer_must_not_contain_any", [])
         if banned and corpus:
             for name in allowed:
-                flat_body = _normalize(corpus.get(name, ((), ""))[1])
+                if name not in corpus:
+                    continue
+                flat_body = _normalize(" ".join(p.text for p in corpus[name].passages))
                 for word in banned:
                     if _normalize(word) in flat_body:
                         problems.append(
@@ -168,37 +171,22 @@ def validate_structure(doc: dict) -> list[str]:
                 problems.append(f"{cid}: 缺 {field} 字段，基线跑完就无处回填/无法归因")
 
     if corpus:
-        chunked = _chunk_texts(corpus)
+        settings = Settings.from_env()
+        chunked = {
+            name: [part.text for part in document.chunks(settings.chunk_size, settings.chunk_overlap)]
+            for name, document in corpus.items()
+        }
         for case in cases:
             problems.extend(_check_answer_anchors(case, chunked))
 
     return problems
 
 
-def _load_corpus() -> dict[str, tuple[tuple[str, ...], str]] | None:
-    """从 data/samples 读每篇的 (ACL, 正文)。权威来源是 frontmatter，不是题面。"""
+def _load_corpus() -> dict[str, ParsedDocument] | None:
+    """按正式导入流程读取语料，复用其 ACL 和原文片段。"""
     if not CORPUS_DIR.is_dir():
         return None
-    result: dict[str, tuple[tuple[str, ...], str]] = {}
-    for path in sorted(CORPUS_DIR.glob("*.md")):
-        try:
-            meta, body = parse_frontmatter(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 - 解析失败交给 corpus_stats 报
-            continue
-        result[path.name] = (resolve_document_tags(meta), body)
-    return result or None
-
-
-
-def _chunk_texts(corpus: dict[str, tuple[tuple[str, ...], str]]) -> dict[str, list[str]]:
-    """按与 ingest 相同的参数切分，得到 {文件名: [块正文...]}。"""
-    from app.config import Settings
-
-    settings = Settings.from_env()
-    return {
-        name: chunk_text(body, size=settings.chunk_size, overlap=settings.chunk_overlap)
-        for name, (_, body) in corpus.items()
-    }
+    return {path.name: read_document(path) for path in iter_files(CORPUS_DIR)} or None
 
 
 def _check_answer_anchors(case: dict, chunks: dict[str, list[str]]) -> list[str]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -26,8 +27,9 @@ from .chunking import CHUNKER_VERSION, chunk_text
 from .config import PROJECT_ROOT, Settings, default_model_for
 from .db import format_vector
 from .embedding import EmbeddingError, build_embedder
+from .word import Passage, read_word
 
-TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
+SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".docx"}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "pgdata", ".kilo", ".codewhale"}
 
 # 参与“是否需要重新入库”判断的全部字段。名单之外的列变化不触发重嵌。
@@ -97,13 +99,17 @@ def validate_params(params: IngestParams) -> None:
 
 def iter_files(target: Path) -> list[Path]:
     if target.is_file():
+        if target.suffix.lower() == ".docx" and target.name.startswith("~$"):
+            return []
         return [target]
     if not target.is_dir():
         raise FileNotFoundError(f"路径不存在: {target}")
 
     files: list[Path] = []
     for path in sorted(target.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
+        if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            continue
+        if path.suffix.lower() == ".docx" and path.name.startswith("~$"):
             continue
         relative = path.relative_to(target)
         if any(part in SKIP_DIRS for part in relative.parts):
@@ -128,6 +134,58 @@ def read_text(path: Path) -> str:
 def extract_title(text: str, fallback: str) -> str:
     match = re.search(r"^\s*#\s+(.+?)\s*$", text, re.MULTILINE)
     return match.group(1) if match else fallback
+
+
+@dataclass
+class ParsedDocument:
+    passages: list[Passage]
+    acl_tags: tuple[str, ...]
+    title: str
+
+    def chunks(self, size: int, overlap: int) -> list[Passage]:
+        result = []
+        for passage in self.passages:
+            parts = chunk_text(passage.text, size=size, overlap=overlap)
+            for index, text in enumerate(parts, start=1):
+                location = passage.location
+                if location and len(parts) > 1:
+                    location += f"（片段 {index}/{len(parts)}）"
+                result.append(Passage(text, location))
+        return result
+
+    def content_hash(self) -> str:
+        if len(self.passages) == 1 and self.passages[0].location is None:
+            # Preserve existing Markdown/TXT signatures and citation links.
+            content = self.passages[0].text
+        else:
+            content = json.dumps([(p.location, p.text) for p in self.passages], ensure_ascii=False)
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def read_document(path: Path, default_acl: tuple[str, ...] = DEFAULT_DOCUMENT_TAGS) -> ParsedDocument:
+    if path.suffix.lower() == ".docx":
+        passages = read_word(path)
+        meta_block = {}
+        # Honor a leading ACL block even when Word uses soft breaks within a paragraph.
+        first_line = passages[0].text.lstrip("\ufeff \t\r\n").split("\n", 1)[0] if passages else ""
+        if first_line.startswith("--") or first_line == "-":
+            raw = "\n".join(p.text for p in passages)
+            meta_block, body = parse_frontmatter(raw)
+            skip = len(raw.splitlines()) - len(body.splitlines())
+            remaining = []
+            for passage in passages:
+                lines = passage.text.splitlines()
+                if skip < len(lines):
+                    remaining.append(Passage("\n".join(lines[skip:]), passage.location))
+                skip = max(0, skip - len(lines))
+            passages = remaining
+        tags = resolve_document_tags(meta_block, default_tags=default_acl)
+        return ParsedDocument(passages, tags, path.stem)
+
+    raw_text = read_text(path)
+    meta_block, text = parse_frontmatter(raw_text)
+    tags = resolve_document_tags(meta_block, default_tags=default_acl)
+    return ParsedDocument([Passage(text)], tags, extract_title(text, path.stem))
 
 
 def source_path_for(path: Path) -> str:
@@ -162,11 +220,9 @@ def ingest_file(
     default_acl: tuple[str, ...] = DEFAULT_DOCUMENT_TAGS,
 ) -> FileResult:
     rel = source_path_for(path)
-    raw_text = read_text(path)
-    # frontmatter 必须剥离再切分：它不能进 chunk，否则元数据会污染向量与引用上下文。
-    meta_block, text = parse_frontmatter(raw_text)
-    acl_tags = resolve_document_tags(meta_block, default_tags=default_acl)
-    chunks = chunk_text(text, size=params.chunk_size, overlap=params.chunk_overlap)
+    document = read_document(path, default_acl)
+    acl_tags = document.acl_tags
+    chunks = document.chunks(params.chunk_size, params.chunk_overlap)
 
     with conn.transaction():
         existing = _fetch_existing(conn, rel)
@@ -178,7 +234,7 @@ def ingest_file(
             return FileResult(rel, 0, "empty", "没有可切分的文本")
 
         # content_hash 只覆盖正文（frontmatter 之外）：改 acl 不应被当成内容变更。
-        content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        content_hash = document.content_hash()
         signature = params.signature(content_hash)
         unchanged = (
             existing is not None
@@ -201,14 +257,14 @@ def ingest_file(
                 f"仅权限变化: {list(stored_acl)} -> {list(acl_tags)}",
             )
 
-        vectors = embedder.embed(chunks)
+        vectors = embedder.embed([chunk.text for chunk in chunks])
         if len(vectors) != len(chunks):
             raise EmbeddingError(
                 f"返回 {len(vectors)} 个向量，但有 {len(chunks)} 个 chunk，拒绝部分写入"
             )
 
-        title = extract_title(text, path.stem)
-        byte_size = len(text.encode("utf-8"))
+        title = document.title
+        byte_size = sum(len(p.text.encode("utf-8")) for p in document.passages)
         meta = (
             content_hash,
             title,
@@ -266,14 +322,14 @@ def ingest_file(
             reason = ""
 
         rows = [
-            (doc_id, index, chunk, len(chunk), format_vector(vector))
+            (doc_id, index, chunk.text, chunk.location, len(chunk.text), format_vector(vector))
             for index, (chunk, vector) in enumerate(zip(chunks, vectors))
         ]
         with conn.cursor() as cur:
             cur.executemany(
                 """
-                INSERT INTO chunks (document_id, chunk_index, content, char_count, embedding)
-                VALUES (%s, %s, %s, %s, %s::vector)
+                INSERT INTO chunks (document_id, chunk_index, content, source_location, char_count, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s::vector)
                 """,
                 rows,
             )
@@ -408,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(str(exc))
 
     if not files:
-        return _fail(f"没有找到可导入的文本文件（后缀 {sorted(TEXT_SUFFIXES)}）")
+        return _fail(f"没有找到可导入的文本文件（后缀 {sorted(SUPPORTED_SUFFIXES)}）")
 
     if args.prune and any(target.is_file() for target in targets):
         return _fail(
@@ -431,15 +487,15 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 # dry-run 也要过 frontmatter 校验：它是「写库前先看一遂」的路径，
                 # 没闭合的 frontmatter 必须在这里就报，而不是等到真入库才失败。
-                meta_block, text = parse_frontmatter(read_text(path))
-                acl_tags = resolve_document_tags(meta_block, default_tags=default_acl)
-                chunks = chunk_text(text, size=params.chunk_size, overlap=params.chunk_overlap)
+                document = read_document(path, default_acl)
+                acl_tags = document.acl_tags
+                chunks = document.chunks(params.chunk_size, params.chunk_overlap)
             except ValueError as exc:
                 print(f"  {source_path_for(path):<45} {'-':>3} 失败: {exc}")
                 failed += 1
                 continue
             total += len(chunks)
-            sizes = f"{min(map(len, chunks))}-{max(map(len, chunks))}" if chunks else "-"
+            sizes = f"{min(len(c.text) for c in chunks)}-{max(len(c.text) for c in chunks)}" if chunks else "-"
             acl = ",".join(acl_tags) if acl_tags else "（封存）"
             print(
                 f"  {source_path_for(path):<45} {len(chunks):>3} chunks  "

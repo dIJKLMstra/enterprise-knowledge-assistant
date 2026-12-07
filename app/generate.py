@@ -255,7 +255,8 @@ def answer_extractively(results: list[RetrievedChunk], *, limit: int = 3) -> Ans
         snippet = " ".join(item.content.split())[:300]
         path = Path(item.source_path)
         source = path.name if path.is_absolute() else item.source_path
-        lines.append(f"[{rank}] {source}（第 {item.chunk_index + 1} 个片段）　{snippet}")
+        location = item.source_location or f"第 {item.chunk_index + 1} 个片段"
+        lines.append(f"[{rank}] {source}（{location}）　{snippet}")
         citations.append(Citation(index=rank, chunk=item))
     return Answer(
         text="\n".join(lines),
@@ -272,8 +273,9 @@ def format_citations(answer: Answer) -> str:
     lines = ["  引用:"]
     for citation in answer.citations:
         chunk = citation.chunk
+        location = chunk.source_location or f"第 {chunk.chunk_index} 块"
         lines.append(
             f"    [{citation.index}] {chunk.source_path} "
-            f"（第 {chunk.chunk_index} 块，score={chunk.score:.4f}）"
+            f"（{location}，score={chunk.score:.4f}）"
         )
     return "\n".join(lines)

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     UNIQUE (document_id, chunk_index)
 );
 
+-- Existing Markdown and TXT citations keep their original chunk numbering.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS source_location TEXT;
+
 CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks (document_id);
 
 -- ACL 过滤是数组重叠（&&），GIN 是它的标准索引。

@@ -22,10 +22,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from app.acl import FrontmatterError, parse_frontmatter, resolve_document_tags
-from app.chunking import CHUNKER_VERSION, chunk_text
+from app.chunking import CHUNKER_VERSION
 from app.config import Settings
-from app.ingest import iter_files
+from app.ingest import iter_files, read_document
 
 
 def main() -> int:
@@ -56,24 +55,27 @@ def main() -> int:
     groups: Counter[str] = Counter()
     failures: list[str] = []
 
+    thin: list[str] = []
     for path in files:
         try:
-            text = path.read_text(encoding="utf-8-sig")
-            meta, body = parse_frontmatter(text)
-        except (UnicodeDecodeError, FrontmatterError) as exc:
+            document = read_document(path)
+            chunks = document.chunks(size, overlap)
+        except (OSError, ValueError) as exc:
             failures.append(f"{path.name}: {type(exc).__name__}: {exc}")
             continue
 
-        tags = resolve_document_tags(meta)
-        chunks = chunk_text(body, size=size, overlap=overlap)
-        total_chars += len(body)
+        tags = document.acl_tags
+        chars = sum(len(p.text) for p in document.passages)
+        if chars < 2000:
+            thin.append(f"{path.name}({chars})")
+        total_chars += chars
         total_chunks += len(chunks)
         if tags:
             groups[tags[0]] += 1
         else:
             groups["（空=无人可见）"] += 1
 
-        print(f"{path.name:<44} {','.join(tags) or '(空)':<16} {len(body):>6} {len(chunks):>6}")
+        print(f"{path.name:<44} {','.join(tags) or '(空)':<16} {chars:>6} {len(chunks):>6}")
 
     print("-" * 78)
     print(f"{'合计':<44} {'':<16} {total_chars:>6} {total_chunks:>6}")
@@ -81,14 +83,6 @@ def main() -> int:
     print("\nACL 分组：" + "  ".join(f"{k}={v}" for k, v in sorted(groups.items())))
 
     # 逐篇低于 2000 字符的单独点名：这是「文件数够了但 chunk 不够」的根源
-    thin: list[str] = []
-    for path in files:
-        try:
-            _, body = parse_frontmatter(path.read_text(encoding="utf-8-sig"))
-        except Exception:  # noqa: BLE001
-            continue
-        if len(body) < 2000:
-            thin.append(f"{path.name}({len(body)})")
     if thin:
         print(f"\n⚠ 低于 2000 字符的文档 {len(thin)} 篇：{'、'.join(thin)}")
 

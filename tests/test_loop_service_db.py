@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import psycopg
+from docx import Document
 from psycopg.pq import TransactionStatus
 
 from app.audit_store import fetch_run
@@ -117,6 +118,46 @@ class LoopServiceDbTest(unittest.TestCase):
                              ("loop", "completed", 150))
             self.assertEqual(len(trace["events"]), 2)
             self.assertNotIn("credential_id", trace)
+
+    def test_word_citations_open_the_exact_paragraph_and_table_row(self):
+        paragraph = "报销申请应在返程后五个工作日内提交。"
+        row = "上海\t住宿限额每晚六百元"
+        headers = {"Authorization": "Bearer hr"}
+        params = IngestParams("fake", "fake-hashing", 64, 500, 80)
+        with tempfile.TemporaryDirectory() as folder, self.client(None) as client:
+            path = Path(folder) / "差旅报销.docx"
+
+            def import_word(*, insert_blank):
+                word = Document()
+                if insert_blank:
+                    word.add_paragraph()
+                word.add_paragraph(paragraph)
+                table = word.add_table(rows=1, cols=2)
+                for cell, text in zip(table.rows[0].cells, row.split("\t")):
+                    cell.text = text
+                word.save(path)
+                return ingest_file(self.admin, path, self.embedder, params,
+                                   force=False, default_acl=("hr",)).status
+
+            self.assertEqual(import_word(insert_blank=False), "inserted")
+            self.assertEqual(import_word(insert_blank=False), "skipped")
+            urls = []
+            for question, location in ((paragraph, "正文第 1 段"), (row, "表 1 第 1 行")):
+                response = client.post("/v1/ask", headers=headers,
+                                       json={"question": question, "top_k": 1})
+                self.assertEqual(response.status_code, 200, response.text)
+                citation, = response.json()["citations"]
+                self.assertEqual((citation["source"], citation["source_location"]), (path.name, location))
+                url = citation["source_url"]
+                urls.append(url)
+                source = client.get(url, headers=headers).json()
+                self.assertEqual((source["content"], source["source_location"]), (question, location))
+                self.assertEqual(client.get(url, headers={"Authorization": "Bearer alice"}).status_code, 404)
+
+            # Only the paragraph number changed. Its old link must not silently move.
+            self.assertEqual(import_word(insert_blank=True), "updated")
+            self.assertEqual(client.get(urls[0], headers=headers).status_code, 404)
+            self.assertEqual(client.get(urls[1], headers=headers).status_code, 200)
 
     def test_live_loop_stream_matches_persisted_call_order_and_usage(self):
         with self.client(self.model()) as client:

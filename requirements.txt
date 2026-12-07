@@ -2,3 +2,4 @@ fastapi
 uvicorn[standard]
 psycopg[binary]
 python-dotenv
+python-docx>=1.2,<2

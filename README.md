@@ -71,7 +71,7 @@ curl -s -X POST localhost:8000/v1/ask \
 ```
 
 服务启动后，在浏览器打开 [制度问答页](http://localhost:8000/)。输入已配置的 Bearer token，
-选择单次或多轮检索并发送问题。点击答案中的编号或下方的引用，可查看本次引用的完整 Markdown / TXT 原文片段。
+选择单次或多轮检索并发送问题。点击答案中的编号或下方的引用，可查看本次引用的完整 Markdown、TXT 或 Word 原文片段。Word 引用会标出正文段落或表格行，长段落还会显示片段序号。
 每次打开都会校验当前文档权限及片段内容，引用失效时页面会提示。页面使用从 1 开始的片段序号，API 的 `chunk_index` 从 0 开始。
 
 调试者提问时，网页会逐步显示检索词、命中片段的文件名和位置、工具耗时、引用数量及停止原因。
@@ -130,7 +130,12 @@ curl -s -X POST localhost:8000/v1/ask \
 
 ## 导入与数据生命周期
 
-支持 UTF-8 的 `.md`、`.markdown`、`.txt`（容忍 BOM），尚未接入 PDF/DOCX 解析。
+支持 Word `.docx` 和 UTF-8 的 `.md`、`.markdown`、`.txt`（容忍 BOM）。
+
+例如，用 `.venv/bin/python -m app.ingest "data/差旅报销制度.docx" --acl finance` 导入一份财务制度。
+用有财务权限的身份提问，点击引用即可看到文件名、位置（如「表 1 第 3 行」）和入库时的原文。
+Word 导入范围为正文段落和表格文字。段落和表格行分别从 1 编号，空段落也占段号。图片、页眉和页脚不参与检索。
+
 文档可以通过 frontmatter 指定 ACL：
 
 ```markdown
@@ -241,7 +246,7 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 ## 当前边界
 
 这是演示级服务：静态 token 尚无过期和自动轮换，没有连接池、限流或增量文件监听。
-默认单进程，每个进程单独加载模型。PDF/DOCX、多租户组继承和通用任务规划尚未实现。
+默认单进程，每个进程单独加载模型。PDF、多租户组继承和通用任务规划尚未实现。
 
 本地 embedding 不把文档发给外部服务；使用 DeepSeek 时，问题和检索片段会发送给生成接口，
 自主检索还会发送本次已积累的证据。`openai` embedding 会发送待嵌入文本。

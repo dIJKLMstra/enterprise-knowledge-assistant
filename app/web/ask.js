@@ -94,7 +94,8 @@ function traceStep(event) {
     return;
   }
   if (search) {
-    const hits = event.sources.map(item => item.file + " · 第 " + item.segment + " 个片段");
+    const hits = event.sources.map(item =>
+      item.file + " · " + (item.source_location || ("第 " + item.segment + " 个片段")));
     result.textContent = ["找到 " + hits.length + " 个可见片段" + duration, ...hits].join("\n");
   } else {
     const outcome = event.refused ? "资料不足" : (event.generated ? "生成回答" : "摘录原文");
@@ -154,7 +155,8 @@ async function readTrace(response, signal) {
 }
 
 function sourceLocation(source) {
-  return source.source + " · 第 " + (source.chunk_index + 1) + " 个片段";
+  const location = source.source_location || ("第 " + (source.chunk_index + 1) + " 个片段");
+  return source.source + " · " + location;
 }
 
 async function openSource(citation) {
