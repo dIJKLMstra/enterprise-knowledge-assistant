@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const suite = require("../docs/eval/travel-formats.json");
 
-const base = process.env.TRAVEL_BASE_URL || "http://127.0.0.1:8012";
+const base = process.env.TRAVEL_BASE_URL || "http://127.0.0.1:8000";
 const tokens = {
   both: process.env.TRAVEL_BOTH_TOKEN || "travel-demo",
   rates: process.env.TRAVEL_RATES_TOKEN || "rates-demo",
@@ -40,13 +40,21 @@ async function runCase(page, test) {
     assert.ok(entry, "意外来源 " + data.source);
     const [id, expected] = entry;
     assert.ok(expected.allowed.includes(test.identity));
-    await page.waitForFunction(text => document.querySelector("#passage").textContent === text, data.content);
+    await page.waitForFunction(text => document.querySelector("#passage").textContent.includes(text),
+      data.parts?.[0].text || data.content);
     assert.ok((await page.locator("#location").innerText()).includes(data.source_location));
     if (expected.page) {
       await page.waitForFunction(() => document.querySelector("#passage img")?.naturalWidth > 0);
     }
-    if (data.source_location === expected.location && data.content.includes(expected.text)) {
-      if (expected.page) assert.equal(data.page_number, expected.page);
+    const parts = data.parts || [{location: data.source_location, text: data.content}];
+    if (parts.some(part => part.location === expected.location && part.text.includes(expected.text))) {
+      if (expected.page && data.page_number !== expected.page) {
+        const loaded = page.waitForResponse(r => new URL(r.url()).searchParams.get("page") === String(expected.page));
+        await page.getByLabel("查看引用原页").selectOption(String(expected.page));
+        const preview = await (await loaded).json();
+        assert.equal(preview.page_number, expected.page);
+        await page.waitForFunction(() => document.querySelector("#passage img")?.naturalWidth > 0);
+      }
       found.add(id);
     }
     for (const role of [...expected.allowed, ...expected.denied]) {
