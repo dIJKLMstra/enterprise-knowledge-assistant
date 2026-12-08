@@ -23,13 +23,14 @@ from .acl import (
     parse_frontmatter,
     resolve_document_tags,
 )
-from .chunking import CHUNKER_VERSION, chunk_text
+from .chunking import CHUNKER_VERSION, Passage, chunk_text
 from .config import PROJECT_ROOT, Settings, default_model_for
 from .db import format_vector
 from .embedding import EmbeddingError, build_embedder
-from .word import Passage, read_word
+from .pdf import read_pdf
+from .word import read_word
 
-SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".docx"}
+SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".docx", ".pdf"}
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "pgdata", ".kilo", ".codewhale"}
 
 # 参与“是否需要重新入库”判断的全部字段。名单之外的列变化不触发重嵌。
@@ -141,6 +142,7 @@ class ParsedDocument:
     passages: list[Passage]
     acl_tags: tuple[str, ...]
     title: str
+    pdf_data: bytes | None = None
 
     def chunks(self, size: int, overlap: int) -> list[Passage]:
         result = []
@@ -150,10 +152,12 @@ class ParsedDocument:
                 location = passage.location
                 if location and len(parts) > 1:
                     location += f"（片段 {index}/{len(parts)}）"
-                result.append(Passage(text, location))
+                result.append(Passage(text, location, passage.page_number))
         return result
 
     def content_hash(self) -> str:
+        if self.pdf_data is not None:
+            return hashlib.sha256(self.pdf_data).hexdigest()
         if len(self.passages) == 1 and self.passages[0].location is None:
             # Preserve existing Markdown/TXT signatures and citation links.
             content = self.passages[0].text
@@ -163,8 +167,9 @@ class ParsedDocument:
 
 
 def read_document(path: Path, default_acl: tuple[str, ...] = DEFAULT_DOCUMENT_TAGS) -> ParsedDocument:
-    if path.suffix.lower() == ".docx":
-        passages = read_word(path)
+    if path.suffix.lower() in {".docx", ".pdf"}:
+        pdf_data = path.read_bytes() if path.suffix.lower() == ".pdf" else None
+        passages = read_pdf(pdf_data) if pdf_data is not None else read_word(path)
         meta_block = {}
         # Honor a leading ACL block even when Word uses soft breaks within a paragraph.
         first_line = passages[0].text.lstrip("\ufeff \t\r\n").split("\n", 1)[0] if passages else ""
@@ -176,11 +181,11 @@ def read_document(path: Path, default_acl: tuple[str, ...] = DEFAULT_DOCUMENT_TA
             for passage in passages:
                 lines = passage.text.splitlines()
                 if skip < len(lines):
-                    remaining.append(Passage("\n".join(lines[skip:]), passage.location))
+                    remaining.append(Passage("\n".join(lines[skip:]), passage.location, passage.page_number))
                 skip = max(0, skip - len(lines))
             passages = remaining
         tags = resolve_document_tags(meta_block, default_tags=default_acl)
-        return ParsedDocument(passages, tags, path.stem)
+        return ParsedDocument(passages, tags, path.stem, pdf_data)
 
     raw_text = read_text(path)
     meta_block, text = parse_frontmatter(raw_text)
@@ -277,6 +282,7 @@ def ingest_file(
             params.max_seq_length,
             params.chunker_version,
             list(acl_tags),
+            document.pdf_data,
         )
 
         if existing:
@@ -299,7 +305,7 @@ def ingest_file(
                 SET content_hash = %s, title = %s, byte_size = %s,
                     embedding_provider = %s, embedding_model = %s, embedding_dim = %s,
                     chunk_size = %s, chunk_overlap = %s, max_seq_length = %s,
-                    chunker_version = %s, acl_tags = %s, updated_at = now()
+                    chunker_version = %s, acl_tags = %s, pdf_data = %s, updated_at = now()
                 WHERE id = %s
                 """,
                 (*meta, doc_id),
@@ -311,9 +317,9 @@ def ingest_file(
                 INSERT INTO documents (
                     source_path, content_hash, title, byte_size,
                     embedding_provider, embedding_model, embedding_dim,
-                    chunk_size, chunk_overlap, max_seq_length, chunker_version, acl_tags
+                    chunk_size, chunk_overlap, max_seq_length, chunker_version, acl_tags, pdf_data
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (rel, *meta),
@@ -322,14 +328,14 @@ def ingest_file(
             reason = ""
 
         rows = [
-            (doc_id, index, chunk.text, chunk.location, len(chunk.text), format_vector(vector))
+            (doc_id, index, chunk.text, chunk.location, chunk.page_number, len(chunk.text), format_vector(vector))
             for index, (chunk, vector) in enumerate(zip(chunks, vectors))
         ]
         with conn.cursor() as cur:
             cur.executemany(
                 """
-                INSERT INTO chunks (document_id, chunk_index, content, source_location, char_count, embedding)
-                VALUES (%s, %s, %s, %s, %s, %s::vector)
+                INSERT INTO chunks (document_id, chunk_index, content, source_location, page_number, char_count, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
                 """,
                 rows,
             )

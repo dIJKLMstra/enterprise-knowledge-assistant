@@ -202,13 +202,13 @@ class AskContractTest(unittest.TestCase):
             self.assertEqual(client.get(url).status_code, 401)
             with patch("app.main.connect") as connect:
                 query = connect.return_value.execute
-                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, chunk.content, None)
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, chunk.content, None, None, None, None)
                 response = client.get(url, headers=headers)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("no-store", response.headers["cache-control"])
                 self.assertEqual(response.json()["content"], chunk.content)
                 self.assertEqual(query.call_args.args[1][1], ["public", "hr"])
-                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, "更新版条款", None)
+                query.return_value.fetchone.return_value = (chunk.source_path, chunk.title, "更新版条款", None, None, None, None)
                 self.assertEqual(client.get(url, headers=headers).status_code, 404)
 
     def test_happy_path_shape(self):

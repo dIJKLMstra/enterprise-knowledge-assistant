@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from hashlib import sha256
 
+from .pdf import page_png
 from .retrieve import RetrievedChunk
 
 
@@ -11,20 +13,23 @@ def _digest(text: str) -> str:
     return sha256(text.encode("utf-8")).hexdigest()
 
 
-def _passage_version(content: str, location: str | None) -> str:
+def _passage_version(content: str, location: str | None, revision: str | None) -> str:
+    if revision is not None:
+        return _digest(f"{revision}\0{location}\0{content}")
     return _digest(content if location is None else location + "\0" + content)
 
 
 def source_url(chunk: RetrievedChunk) -> str:
     # The full indexed path distinguishes same-named files without disclosing local paths.
-    version = _passage_version(chunk.content, chunk.source_location)
+    version = _passage_version(chunk.content, chunk.source_location, chunk.pdf_revision)
     return f"/v1/sources/{_digest(chunk.source_path)}/{chunk.chunk_index}?version={version}"
 
 
 def read_source(conn, source_key: str, chunk_index: int, version: str, tags: tuple[str, ...]) -> dict | None:
     row = conn.execute(
         """
-        SELECT d.source_path, d.title, c.content, c.source_location
+        SELECT d.source_path, d.title, c.content, c.source_location, c.page_number,
+               CASE WHEN c.page_number IS NOT NULL THEN d.content_hash END, d.pdf_data
         FROM documents d
         JOIN chunks c ON c.document_id = d.id
         WHERE sha256(convert_to(d.source_path, 'UTF8')) = %s
@@ -35,13 +40,17 @@ def read_source(conn, source_key: str, chunk_index: int, version: str, tags: tup
     ).fetchone()
     if row is None:
         return None
-    path, title, content, location = row
-    if _passage_version(content, location) != version:
+    path, title, content, location, page_number, revision, pdf_data = row
+    if _passage_version(content, location, revision) != version:
         return None
-    return {
+    passage = {
         "source": path.rsplit("/", 1)[-1],
         "title": title,
         "chunk_index": chunk_index,
         "content": content,
         "source_location": location,
     }
+    if page_number is not None:
+        passage["page_number"] = page_number
+        passage["page_png"] = b64encode(page_png(pdf_data, page_number)).decode("ascii")
+    return passage

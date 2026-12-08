@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from base64 import b64decode
 import os
 import tempfile
 import threading
@@ -158,6 +159,32 @@ class LoopServiceDbTest(unittest.TestCase):
             self.assertEqual(import_word(insert_blank=True), "updated")
             self.assertEqual(client.get(urls[0], headers=headers).status_code, 404)
             self.assertEqual(client.get(urls[1], headers=headers).status_code, 200)
+
+    def test_pdf_citation_opens_indexed_page_with_current_permissions(self):
+        from app.pdf import page_png
+
+        data = (Path(__file__).parent / "fixtures" / "travel-limits.pdf").read_bytes()
+        params = IngestParams("fake", "fake-hashing", 64, 500, 80)
+        headers = {"Authorization": "Bearer hr"}
+        with tempfile.TemporaryDirectory() as folder, self.client(None) as client:
+            path = Path(folder) / "差旅制度.pdf"
+            path.write_bytes(data)
+            ingest_file(self.admin, path, self.embedder, params, force=False, default_acl=("hr",))
+            path.unlink()
+            question = "住宿上限为每晚六百元。"
+            answer = client.post("/v1/ask", headers=headers, json={"question": question, "top_k": 1})
+            self.assertEqual(answer.status_code, 200, answer.text)
+            citation, = answer.json()["citations"]
+            self.assertEqual(citation["source_location"], "第 3 页")
+            url = citation["source_url"]
+            source = client.get(url, headers=headers).json()
+            self.assertEqual((source["content"], source["page_number"]), (question, 3))
+            self.assertEqual(b64decode(source["page_png"]), page_png(data, 3))
+            self.assertEqual(client.get(url, headers={"Authorization": "Bearer alice"}).status_code, 404)
+            # Even a change that preserves the extracted text creates a new PDF revision.
+            path.write_bytes(data + b"\n")
+            ingest_file(self.admin, path, self.embedder, params, force=False, default_acl=("hr",))
+            self.assertEqual(client.get(url, headers=headers).status_code, 404)
 
     def test_live_loop_stream_matches_persisted_call_order_and_usage(self):
         with self.client(self.model()) as client:

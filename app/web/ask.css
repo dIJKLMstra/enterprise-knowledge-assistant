@@ -76,3 +76,5 @@ dialog::backdrop { background: rgb(20 39 30 / 36%); }
   .form-footer { padding-inline: 12px; }
   .mode { gap: 6px; }
 }
+
+#passage img { display: block; max-width: 100%; height: auto; margin-top: 1rem; }

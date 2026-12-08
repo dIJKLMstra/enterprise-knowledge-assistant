@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile
 
 from docx import Document
 from docx.opc.exceptions import PackageNotFoundError
+from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from lxml.etree import XMLSyntaxError
 
-
-@dataclass(frozen=True)
-class Passage:
-    text: str
-    location: str | None = None
+from .chunking import Passage
 
 
 def _rows(table: Table):
+    headers = []
     for row in table.rows:
         cells = []
         previous_cell = None
@@ -35,7 +32,15 @@ def _rows(table: Table):
                 else:
                     parts.extend(_rows(block))
             cells.append("\n".join(parts))
-        yield "\t".join(cells)
+        text = "\t".join(cells)
+        marker = row._tr.find("w:trPr/w:tblHeader", row._tr.nsmap)
+        if marker is not None and marker.get(qn("w:val"), "1") not in {"0", "false", "off"}:
+            headers.append(text)
+            yield text
+        elif text.strip():
+            yield "\n".join([*headers, text])
+        else:
+            yield text
 
 
 def read_word(path: Path) -> list[Passage]:

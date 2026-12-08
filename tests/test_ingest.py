@@ -135,7 +135,7 @@ class IterFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "keep.md").write_text("正文", encoding="utf-8")
-            (root / "skip.pdf").write_bytes(b"%PDF")
+            (root / "keep.pdf").write_bytes(b"%PDF")
             (root / ".hidden.md").write_text("正文", encoding="utf-8")
             (root / ".hidden").mkdir()
             (root / ".hidden" / "x.md").write_text("正文", encoding="utf-8")
@@ -143,7 +143,7 @@ class IterFilesTest(unittest.TestCase):
             (root / "node_modules" / "y.md").write_text("正文", encoding="utf-8")
 
             names = [p.name for p in iter_files(root)]
-            self.assertEqual(names, ["keep.md"])
+            self.assertEqual(names, ["keep.md", "keep.pdf"])
 
     def test_missing_path_raises(self):
         with self.assertRaises(FileNotFoundError):

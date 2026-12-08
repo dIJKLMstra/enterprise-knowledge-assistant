@@ -6,6 +6,16 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Passage:
+    text: str
+    location: str | None = None
+    page_number: int | None = None
+
+
 # 切分算法版本。算法行为变化时递增，让 ingest 知道旧块需要重切。
 # 1: 句子装箱 + 原子片段回退（overlap 可能退化为 0，块数可能爆炸）
 # 2: 字符窗口 + 句子边界吸附，overlap 精确生效

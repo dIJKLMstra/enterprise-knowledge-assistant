@@ -172,7 +172,14 @@ async function openSource(citation) {
     const source = await requestJson(citation.source_url, { signal: controller.signal });
     if (controller.signal.aborted) return;
     byId("reader-title").textContent = source.title || source.source;
-    byId("passage").textContent = source.content;
+    const passage = byId("passage");
+    passage.textContent = source.content;
+    if (source.page_png) {
+      const image = document.createElement("img");
+      image.alt = source.source + " 第 " + source.page_number + " 页原页";
+      image.src = "data:image/png;base64," + source.page_png;
+      passage.append(image);
+    }
     showStatus(byId("reader-status"), "");
   } catch (error) {
     if (!controller.signal.aborted) showStatus(byId("reader-status"), error.message, "error");
