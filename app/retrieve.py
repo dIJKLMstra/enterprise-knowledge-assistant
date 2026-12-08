@@ -31,6 +31,7 @@ class RetrievedChunk:
     acl_tags: tuple[str, ...] = ()
     source_location: str | None = None
     pdf_revision: str | None = None
+    source_spans: list[dict] | None = None
 
     @property
     def label(self) -> str:
@@ -92,6 +93,7 @@ def retrieve(
                        c.chunk_index     AS chunk_index,
                        c.content         AS content,
                        c.source_location AS source_location,
+                       c.source_spans    AS source_spans,
                        CASE WHEN c.page_number IS NOT NULL THEN d.content_hash END AS pdf_revision,
                        d.acl_tags        AS acl_tags,
                        1 - (c.embedding <=> %s::vector) AS score

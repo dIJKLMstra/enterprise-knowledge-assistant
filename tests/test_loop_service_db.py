@@ -142,23 +142,18 @@ class LoopServiceDbTest(unittest.TestCase):
 
             self.assertEqual(import_word(insert_blank=False), "inserted")
             self.assertEqual(import_word(insert_blank=False), "skipped")
-            urls = []
-            for question, location in ((paragraph, "正文第 1 段"), (row, "表 1 第 1 行")):
-                response = client.post("/v1/ask", headers=headers,
-                                       json={"question": question, "top_k": 1})
-                self.assertEqual(response.status_code, 200, response.text)
-                citation, = response.json()["citations"]
-                self.assertEqual((citation["source"], citation["source_location"]), (path.name, location))
-                url = citation["source_url"]
-                urls.append(url)
-                source = client.get(url, headers=headers).json()
-                self.assertEqual((source["content"], source["source_location"]), (question, location))
-                self.assertEqual(client.get(url, headers={"Authorization": "Bearer alice"}).status_code, 404)
-
-            # Only the paragraph number changed. Its old link must not silently move.
+            response = client.post("/v1/ask", headers=headers,
+                                   json={"question": paragraph + "\n\n" + row, "top_k": 1})
+            self.assertEqual(response.status_code, 200, response.text)
+            citation, = response.json()["citations"]
+            self.assertEqual(citation["source"], path.name)
+            url = citation["source_url"]
+            source = client.get(url, headers=headers).json()
+            self.assertEqual([(part["location"], part["text"]) for part in source["parts"]],
+                             [("正文第 1 段", paragraph), ("表 1 第 1 行", row)])
+            self.assertEqual(client.get(url, headers={"Authorization": "Bearer alice"}).status_code, 404)
             self.assertEqual(import_word(insert_blank=True), "updated")
-            self.assertEqual(client.get(urls[0], headers=headers).status_code, 404)
-            self.assertEqual(client.get(urls[1], headers=headers).status_code, 200)
+            self.assertEqual(client.get(url, headers=headers).status_code, 404)
 
     def test_pdf_citation_opens_indexed_page_with_current_permissions(self):
         from app.pdf import page_png
@@ -175,10 +170,13 @@ class LoopServiceDbTest(unittest.TestCase):
             answer = client.post("/v1/ask", headers=headers, json={"question": question, "top_k": 1})
             self.assertEqual(answer.status_code, 200, answer.text)
             citation, = answer.json()["citations"]
-            self.assertEqual(citation["source_location"], "第 3 页")
+            self.assertEqual(citation["source_location"], "第 1 页 至 第 3 页")
             url = citation["source_url"]
-            source = client.get(url, headers=headers).json()
-            self.assertEqual((source["content"], source["page_number"]), (question, 3))
+            source = client.get(url + "&page=3", headers=headers).json()
+            self.assertEqual(source["pages"], [1, 3])
+            self.assertEqual((source["parts"][-1]["text"], source["page_number"]), (question, 3))
+            self.assertEqual(client.get(url + "&page=2", headers=headers).status_code, 404)
+            self.assertEqual(client.get(url + "&page=3", headers={"Authorization": "Bearer alice"}).status_code, 404)
             self.assertEqual(b64decode(source["page_png"]), page_png(data, 3))
             self.assertEqual(client.get(url, headers={"Authorization": "Bearer alice"}).status_code, 404)
             # Even a change that preserves the extracted text creates a new PDF revision.

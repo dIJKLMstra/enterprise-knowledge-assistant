@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.chunking import chunk_text
+from app.chunking import Passage, chunk_passages, chunk_text
 
 
 class ChunkTextTest(unittest.TestCase):
@@ -48,6 +48,18 @@ class ChunkTextTest(unittest.TestCase):
         self.assertIn("# 标题", joined)
         self.assertIn("## 二级标题", joined)
         self.assertIn("另一段正文。", joined)
+
+    def test_formats_share_windows_and_keep_repeated_text_at_the_right_location(self):
+        texts = ["a" * 50, "b" * 50, "a" * 50, "c" * 490]
+        body = "\n\n".join(texts)
+        expected = chunk_text(body, 500, 80)
+        self.assertEqual(expected[0][-80:], expected[1][:80])
+        for units in ([Passage(body)], [Passage(t, f"段{i}") for i, t in enumerate(texts)],
+                      [Passage(t, f"页{i}", i) for i, t in enumerate(texts, 1)]):
+            chunks = chunk_passages(units, 500, 80)
+            self.assertEqual([c.text for c in chunks], expected)
+            self.assertEqual(len(chunks[0].spans), 4)
+            self.assertNotEqual(chunks[0].spans[0]["location"], chunks[0].spans[2]["location"])
 
     def test_invalid_arguments(self):
         with self.assertRaises(ValueError):

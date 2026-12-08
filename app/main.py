@@ -154,11 +154,12 @@ def source_route(
     source_key: str = Path(pattern=r"^[a-f0-9]{64}$"),
     chunk_index: int = Path(ge=0, le=2147483647),
     version: str = Query(pattern=r"^[a-f0-9]{64}$"),
+    page: int | None = Query(default=None, ge=1),
     principal: Principal = Depends(_principal),
     conn=Depends(_request_connection),
 ) -> dict:
     headers = {"Cache-Control": "private, no-store"}
-    passage = read_source(conn, source_key, chunk_index, version, principal.tags)
+    passage = read_source(conn, source_key, chunk_index, version, principal.tags, page)
     if passage is None:
         raise HTTPException(404, "原文已更新、已移除或当前凭据无权查看。", headers=headers)
     response.headers.update(headers)

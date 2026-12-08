@@ -159,7 +159,7 @@ function sourceLocation(source) {
   return source.source + " · " + location;
 }
 
-async function openSource(citation) {
+async function openSource(citation, pageNumber) {
   pendingSource?.abort();
   const controller = new AbortController();
   pendingSource = controller;
@@ -169,11 +169,33 @@ async function openSource(citation) {
   showStatus(byId("reader-status"), "正在读取原文…");
   if (!reader.open) reader.showModal();
   try {
-    const source = await requestJson(citation.source_url, { signal: controller.signal });
+    const url = new URL(citation.source_url, window.location.origin);
+    if (pageNumber) url.searchParams.set("page", pageNumber);
+    const source = await requestJson(url, { signal: controller.signal });
     if (controller.signal.aborted) return;
     byId("reader-title").textContent = source.title || source.source;
+    byId("location").textContent = sourceLocation(source) + " · 本次检索片段 " + Array.from(source.content).length + " 字符";
     const passage = byId("passage");
-    passage.textContent = source.content;
+    if (source.parts?.length) {
+      for (const part of source.parts) {
+        const label = document.createElement("strong");
+        label.textContent = part.location;
+        const excerpt = document.createElement("p");
+        excerpt.textContent = part.text;
+        passage.append(label, excerpt);
+      }
+    } else {
+      passage.textContent = source.content;
+    }
+    if (source.pages?.length > 1) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "查看引用原页");
+      for (const number of source.pages) {
+        select.add(new Option("查看第 " + number + " 页", number, false, number === source.page_number));
+      }
+      select.addEventListener("change", () => openSource(citation, Number(select.value)));
+      passage.append(select);
+    }
     if (source.page_png) {
       const image = document.createElement("img");
       image.alt = source.source + " 第 " + source.page_number + " 页原页";

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 -- Existing Markdown and TXT citations keep their original chunk numbering.
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS source_location TEXT;
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS source_spans JSONB;
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS page_number INTEGER;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS pdf_data BYTEA;
 

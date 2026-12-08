@@ -33,14 +33,17 @@ class WordIngestTest(unittest.TestCase):
         doc = read_document(self.path)
         self.assertEqual(doc.acl_tags, ("public",))
         chunks = doc.chunks(20, 3)
-        self.assertEqual([(p.location, p.text) for p in chunks[:3]], [
+        self.assertEqual([(p.location, p.text) for p in doc.passages[:3]], [
             ("正文第 1 段", "差旅制度"), ("表 1 第 1 行", "住宿限额"),
             ("表 1 第 2 行", "上海\t600 元"),
         ])
-        self.assertGreater(len(chunks[3:]), 1)
-        for i, chunk in enumerate(chunks[3:], start=1):
-            self.assertEqual(chunk.location, f"正文第 3 段（片段 {i}/{len(chunks[3:])}）")
-            self.assertIn(chunk.text, p.text)
+        self.assertTrue(any(len(chunk.spans) > 1 for chunk in chunks))
+        originals = {p.location: p.text for p in doc.passages}
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk.text), 20)
+            for span in chunk.spans:
+                excerpt = chunk.text[span["start"]:span["end"]]
+                self.assertTrue(originals[span["location"]][span["source_start"]:].startswith(excerpt))
         output = StringIO()
         with redirect_stdout(output):
             status = main([str(self.path.parent), "--provider", "fake", "--dry-run",

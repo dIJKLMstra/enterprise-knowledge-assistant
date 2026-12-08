@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from .acl import (
     DEFAULT_DOCUMENT_TAGS,
@@ -23,7 +24,7 @@ from .acl import (
     parse_frontmatter,
     resolve_document_tags,
 )
-from .chunking import CHUNKER_VERSION, Passage, chunk_text
+from .chunking import CHUNKER_VERSION, Passage, chunk_passages
 from .config import PROJECT_ROOT, Settings, default_model_for
 from .db import format_vector
 from .embedding import EmbeddingError, build_embedder
@@ -145,15 +146,7 @@ class ParsedDocument:
     pdf_data: bytes | None = None
 
     def chunks(self, size: int, overlap: int) -> list[Passage]:
-        result = []
-        for passage in self.passages:
-            parts = chunk_text(passage.text, size=size, overlap=overlap)
-            for index, text in enumerate(parts, start=1):
-                location = passage.location
-                if location and len(parts) > 1:
-                    location += f"（片段 {index}/{len(parts)}）"
-                result.append(Passage(text, location, passage.page_number))
-        return result
+        return chunk_passages(self.passages, size, overlap)
 
     def content_hash(self) -> str:
         if self.pdf_data is not None:
@@ -328,14 +321,14 @@ def ingest_file(
             reason = ""
 
         rows = [
-            (doc_id, index, chunk.text, chunk.location, chunk.page_number, len(chunk.text), format_vector(vector))
+            (doc_id, index, chunk.text, chunk.location, chunk.page_number, Jsonb(chunk.spans), len(chunk.text), format_vector(vector))
             for index, (chunk, vector) in enumerate(zip(chunks, vectors))
         ]
         with conn.cursor() as cur:
             cur.executemany(
                 """
-                INSERT INTO chunks (document_id, chunk_index, content, source_location, page_number, char_count, embedding)
-                VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
+                INSERT INTO chunks (document_id, chunk_index, content, source_location, page_number, source_spans, char_count, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::vector)
                 """,
                 rows,
             )

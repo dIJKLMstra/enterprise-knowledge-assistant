@@ -100,6 +100,23 @@ class RetrieveDbTest(unittest.TestCase):
         self._ingest("hr.md", "# 休假制度\n\n条款已经更新。", acl=("hr",))
         self.assertIsNone(read(("hr",)))
 
+    def test_legacy_text_link_works_until_v3_reindex(self):
+        from hashlib import sha256
+
+        path = (Path(self.tmp.name) / "hr.md").resolve()
+        doc_id, content = self.conn.execute(
+            "SELECT d.id, c.content FROM chunks c JOIN documents d ON c.document_id=d.id "
+            "WHERE d.source_path=%s AND c.chunk_index=0", (str(path),)
+        ).fetchone()
+        self.conn.execute("UPDATE documents SET chunker_version=2 WHERE id=%s", (doc_id,))
+        self.conn.execute("UPDATE chunks SET source_location=NULL, source_spans=NULL WHERE document_id=%s", (doc_id,))
+        key = sha256(str(path).encode()).hexdigest()
+        old_version = sha256(content.encode()).hexdigest()
+        self.assertEqual(read_source(self.conn, key, 0, old_version, ("hr",))["content"], content)
+        result = ingest_file(self.conn, path, self.embedder, self.params, force=False, default_acl=("hr",))
+        self.assertEqual(result.status, "updated")
+        self.assertIsNone(read_source(self.conn, key, 0, old_version, ("hr",)))
+
     def test_returns_ranked_results(self):
         results = retrieve(
             self.conn,
