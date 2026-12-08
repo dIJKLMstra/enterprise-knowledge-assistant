@@ -1,24 +1,75 @@
 {
-  "sources": {
-    "directory": {
-      "file": "city-tiers.pdf",
-      "location": "第 2 页",
-      "text": "岚津市属于竹档城市",
-      "page": 2,
-      "allowed": ["directory", "both"],
-      "denied": ["rates"]
-    },
-    "rate": {
-      "file": "lodging-limits.docx",
-      "location": "表 1 第 3 行",
-      "text": "城市档级\t住宿上限（元／人／晚）\n竹档\t480 元／人／晚",
-      "allowed": ["rates", "both"],
-      "denied": ["directory"]
-    }
+  "documents": {
+    "directory": {"file": "city-tiers.pdf", "allowed": ["directory", "both", "mixed"]},
+    "rate": {"file": "lodging-limits.docx", "allowed": ["rates", "both", "mixed"]},
+    "procedure": {"file": "pilot-claims.md", "allowed": ["mixed"]}
   },
+  "evidence": {
+    "pine_city": {"doc": "directory", "location": "第 1 页", "text": "松档城市：临桐市", "page": 1},
+    "bamboo_city": {"doc": "directory", "location": "第 2 页", "text": "岚津市属于竹档城市", "page": 2},
+    "plum_city": {"doc": "directory", "location": "第 2 页", "text": "青屿市属于梅档城市", "page": 2},
+    "pine_rate": {"doc": "rate", "location": "表 1 第 2 行", "text": "城市档级\t住宿上限（元／人／晚）\n松档\t720 元／人／晚"},
+    "bamboo_rate": {"doc": "rate", "location": "表 1 第 3 行", "text": "城市档级\t住宿上限（元／人／晚）\n竹档\t480 元／人／晚"},
+    "plum_rate": {"doc": "rate", "location": "表 1 第 4 行", "text": "城市档级\t住宿上限（元／人／晚）\n梅档\t360 元／人／晚"},
+    "deadline": {"doc": "procedure", "location": "正文第 3 段（提交时限）", "text": "返程后 5 个工作日内提交住宿报销申请"},
+    "invoice": {"doc": "procedure", "location": "正文第 3 段（提交时限）", "text": "填写出差目的地和实际住宿晚数，并附住宿发票"}
+  },
+  "smoke": ["LOOP", "MIXED", "ACL-RATE"],
   "cases": [
-    {"id": "PDF", "identity": "directory", "mode": "fixed", "question": "试点城市分档名录中，岚津市属于哪个档级？", "answer_patterns": ["竹档"], "sources": ["directory"]},
-    {"id": "WORD", "identity": "rates", "mode": "fixed", "question": "按试点差旅住宿限额，竹档城市每人每晚最多能报多少元？", "answer_patterns": ["(?:^|[^0-9])(?:480|四百八十)\\s*元"], "sources": ["rate"]},
-    {"id": "LOOP", "identity": "both", "mode": "loop", "top_k": 1, "min_searches": 2, "question": "按试点制度，去岚津市出差，每人每晚住宿上限是多少元？请先查城市档级，再查该档限额，给出两处依据。", "answer_patterns": ["竹档", "(?:^|[^0-9])(?:480|四百八十)\\s*元"], "sources": ["directory", "rate"]}
+    {
+      "id": "PDF", "identity": "directory", "mode": "fixed",
+      "question": "试点城市分档名录中，岚津市属于哪个档级？",
+      "answer_patterns": ["竹档"], "evidence": ["bamboo_city"]
+    },
+    {
+      "id": "WORD", "identity": "rates", "mode": "fixed",
+      "question": "按试点差旅住宿限额，竹档城市每人每晚最多能报多少元？",
+      "answer_patterns": ["(?<![0-9一二三四五六七八九十百千万])(?:480|四百八十)元"], "evidence": ["bamboo_rate"]
+    },
+    {
+      "id": "LOOP", "identity": "both", "mode": "loop", "top_k": 1, "min_searches": 2,
+      "question": "按试点制度，去岚津市出差，每人每晚住宿上限是多少元？请先查城市档级，再查该档限额，给出两处依据。",
+      "answer_patterns": ["竹档", "(?<![0-9一二三四五六七八九十百千万])(?:480|四百八十)元"], "evidence": ["bamboo_city", "bamboo_rate"]
+    },
+    {
+      "id": "PDF-PAGES", "identity": "directory", "mode": "fixed",
+      "question": "临桐市和青屿市各是什么试点档级？请逐项按“城市：档级”回答。",
+      "answer_patterns": ["临桐市[^。；;]{0,12}松档", "青屿市[^。；;]{0,12}梅档"], "evidence": ["pine_city", "plum_city"]
+    },
+    {
+      "id": "WORD-ROWS", "identity": "rates", "mode": "fixed",
+      "question": "请按“档级：金额（元/人/晚）”逐行列出试点松档和梅档的住宿限额。",
+      "answer_patterns": ["松档[^松竹梅。；;0-9]{0,22}(?:720|七百二十)元", "梅档[^松竹梅。；;0-9]{0,22}(?:360|三百六十)元"], "evidence": ["pine_rate", "plum_rate"]
+    },
+    {
+      "id": "MD-FORM", "identity": "mixed", "mode": "fixed",
+      "question": "试点住宿报销指引要求申请里填写哪两项行程信息，并附什么票据？",
+      "answer_patterns": ["目的地", "住宿.{0,3}(?:晚数|几晚|天数)", "住宿发票"], "evidence": ["invoice"]
+    },
+    {
+      "id": "LOOP-REVERSE", "identity": "both", "mode": "loop", "top_k": 1, "min_searches": 2,
+      "question": "试点限额表里每人每晚 360 元的是哪个档？再按分档名录找出该档列出的城市。两处制度都要引用。",
+      "answer_patterns": ["梅档", "青屿"], "evidence": ["plum_rate", "plum_city"]
+    },
+    {
+      "id": "MIXED", "identity": "mixed", "mode": "loop",
+      "question": "按试点制度，去岚津市出差属于哪个档级，每人每晚住宿上限多少元，返程后几个工作日内要提交住宿报销申请？请分别引用城市名录、限额表和报销指引。",
+      "answer_patterns": ["竹档", "(?<![0-9一二三四五六七八九十百千万])(?:480|四百八十)元", "(?<![0-9一二三四五六七八九十百千万])(?:5|五)个?工作日"], "evidence": ["bamboo_city", "bamboo_rate", "deadline"]
+    },
+    {
+      "id": "ACL-RATE", "identity": "directory", "mode": "loop", "refused": true,
+      "question": "仅按试点差旅住宿限额，竹档每人每晚的具体上限是多少元？没有金额条款请说明资料不足。",
+      "forbidden_patterns": ["(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)"], "evidence": []
+    },
+    {
+      "id": "ACL-CITY", "identity": "rates", "mode": "loop", "refused": true,
+      "question": "仅按试点城市名录，哪个城市属于松档？没有城市名录依据请说明资料不足。",
+      "forbidden_patterns": ["临桐"], "evidence": []
+    },
+    {
+      "id": "UNKNOWN", "identity": "both", "mode": "loop", "refused": true,
+      "question": "试点制度规定住店押金每人最多报销多少元？请只回答押金条款，没有请说明资料不足，无需列其他费用。",
+      "forbidden_patterns": ["押金(?:每人|每晚|每次|最多|最高|可报销|报销|金额|费用|具体|的|标准|限额|上限|不超过|不高于|额度|为|是|按|可按|可以|可|约|人民币|[:，,]){0,10}(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)", "(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)(?:以内|以下)?(?:的|为|是|作为)(?:每人)?(?:住店)?押金", "^(?:(?:每人|每晚|每次|最多|最高|可报销|报销|金额|费用|具体|的|标准|限额|上限|不超过|不高于|额度|为|是|按|可按|可以|可|约|人民币|[:，,]))*(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)"], "evidence": []
+    }
   ]
 }
