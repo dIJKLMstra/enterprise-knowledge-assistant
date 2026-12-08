@@ -71,7 +71,7 @@ curl -s -X POST localhost:8000/v1/ask \
 ```
 
 服务启动后，在浏览器打开 [制度问答页](http://localhost:8000/)。输入已配置的 Bearer token，
-选择单次或多轮检索并发送问题。点击答案中的编号或下方的引用，可查看本次引用的完整 Markdown、TXT 或 Word 原文片段。Word 引用会标出正文段落或表格行，长段落还会显示片段序号。
+选择单次或多轮检索并发送问题。点击答案中的编号或下方的引用，可查看本次引用的Markdown、TXT、Word 或 PDF 原文片段。PDF 引用同时展示对应的原页。Word 引用会标出正文段落或表格行，长段落还会显示片段序号。
 每次打开都会校验当前文档权限及片段内容，引用失效时页面会提示。页面使用从 1 开始的片段序号，API 的 `chunk_index` 从 0 开始。
 
 调试者提问时，网页会逐步显示检索词、命中片段的文件名和位置、工具耗时、引用数量及停止原因。
@@ -130,7 +130,11 @@ curl -s -X POST localhost:8000/v1/ask \
 
 ## 导入与数据生命周期
 
-支持 Word `.docx` 和 UTF-8 的 `.md`、`.markdown`、`.txt`（容忍 BOM）。
+支持文字型 PDF、Word `.docx` 和 UTF-8 的 `.md`、`.markdown`、`.txt`（容忍 BOM）。
+
+PDF 按物理页码从 1 编号，每个片段仅来自一页。点击引用可看到摘录和该页入库时的原貌。空白页保留页码，纯扫描件需要先做 OCR。
+
+例如，用 `.venv/bin/python -m app.ingest "data/差旅制度.pdf" --acl finance` 导入文字型 PDF。
 
 例如，用 `.venv/bin/python -m app.ingest "data/差旅报销制度.docx" --acl finance` 导入一份财务制度。
 用有财务权限的身份提问，点击引用即可看到文件名、位置（如「表 1 第 3 行」）和入库时的原文。
@@ -170,6 +174,29 @@ acl: hr
 `data/samples/` 的 20 篇合成制度是演示及评测输入，也包含报销计算所绑定的政策版本。
 它们仍在使用，不代表实际企业制度。内容边界与来源见
 [语料定稿记录](docs/语料20篇清单_定稿_2026-11-10.md)。
+
+## 跨格式住宿验收
+
+样例在 `data/acceptance/travel/`。PDF 第 2 页给出虚构城市岚津市的档级，Word 表 1 第 3 行给出竹档的每人每晚限额。Word 中显式标记为重复表头的行会随各数据行入库，金额和单位可一起核对。
+
+用现有数据库、本地 embedding 和已配置的 DeepSeek 启动验收页：
+
+```bash
+.venv/bin/python -m app.ingest data/acceptance/travel
+EKA_PRINCIPALS='travel-demo=travel-directory,travel-rates;directory-demo=travel-directory;rates-demo=travel-rates' \
+EKA_DEBUG_TOKENS=travel-demo .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8012
+```
+
+在 [验收页](http://127.0.0.1:8012/) 输入 `travel-demo`，选择多轮检索，问「按试点制度，去岚津市出差，每人每晚住宿上限是多少元？」。预期为竹档、480 元，回答应引用 PDF 的城市条款和 Word 的金额行。
+
+[验收题](docs/eval/travel-formats.json)记录问题、身份、答案要点、原文位置和授权矩阵。浏览器回归会提交三个问题，打开每条引用，检查原文，再用三种身份请求同一个链接。跨文档回归将单次召回限制为一个片段，并检查至少两次检索。普通网页使用默认召回数。
+
+运行回归需要 Node.js、Chrome 和 Playwright。首次运行可将测试依赖安装到临时目录：
+
+```bash
+npm install --prefix /tmp/eka-browser-eval playwright
+NODE_PATH=/tmp/eka-browser-eval/node_modules node scripts/check_travel_formats.cjs
+```
 
 ## 配置
 
@@ -246,7 +273,7 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 ## 当前边界
 
 这是演示级服务：静态 token 尚无过期和自动轮换，没有连接池、限流或增量文件监听。
-默认单进程，每个进程单独加载模型。PDF、多租户组继承和通用任务规划尚未实现。
+默认单进程，每个进程单独加载模型。多租户组继承和通用任务规划尚未实现。
 
 本地 embedding 不把文档发给外部服务；使用 DeepSeek 时，问题和检索片段会发送给生成接口，
 自主检索还会发送本次已积累的证据。`openai` embedding 会发送待嵌入文本。

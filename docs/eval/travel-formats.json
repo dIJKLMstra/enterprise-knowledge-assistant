@@ -1,0 +1,24 @@
+{
+  "sources": {
+    "directory": {
+      "file": "city-tiers.pdf",
+      "location": "第 2 页",
+      "text": "岚津市属于竹档城市",
+      "page": 2,
+      "allowed": ["directory", "both"],
+      "denied": ["rates"]
+    },
+    "rate": {
+      "file": "lodging-limits.docx",
+      "location": "表 1 第 3 行",
+      "text": "城市档级\t住宿上限（元／人／晚）\n竹档\t480 元／人／晚",
+      "allowed": ["rates", "both"],
+      "denied": ["directory"]
+    }
+  },
+  "cases": [
+    {"id": "PDF", "identity": "directory", "mode": "fixed", "question": "试点城市分档名录中，岚津市属于哪个档级？", "answer_patterns": ["竹档"], "sources": ["directory"]},
+    {"id": "WORD", "identity": "rates", "mode": "fixed", "question": "按试点差旅住宿限额，竹档城市每人每晚最多能报多少元？", "answer_patterns": ["(?:^|[^0-9])(?:480|四百八十)\\s*元"], "sources": ["rate"]},
+    {"id": "LOOP", "identity": "both", "mode": "loop", "top_k": 1, "min_searches": 2, "question": "按试点制度，去岚津市出差，每人每晚住宿上限是多少元？请先查城市档级，再查该档限额，给出两处依据。", "answer_patterns": ["竹档", "(?:^|[^0-9])(?:480|四百八十)\\s*元"], "sources": ["directory", "rate"]}
+  ]
+}
