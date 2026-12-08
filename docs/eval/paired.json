@@ -1,0 +1,134 @@
+{
+  "roles": {
+    "mixed": ["public", "travel-directory", "travel-rates", "travel-procedure"],
+    "directory": ["travel-directory"],
+    "both": ["travel-directory", "travel-rates"],
+    "rates": ["travel-rates"],
+    "staff": ["public", "hr"],
+    "training_finance": ["hr", "finance", "public"],
+    "public": ["public"]
+  },
+  "facts": {
+    "pine_city": {"travel_evidence": "pine_city", "patterns": ["松档"]},
+    "bamboo_city": {"travel_evidence": "bamboo_city", "patterns": ["竹档"]},
+    "plum_city": {"travel_evidence": "plum_city", "patterns": ["青屿"]},
+    "bamboo_rate": {"travel_evidence": "bamboo_rate", "patterns": ["(?<![0-9千百])(?:480|四百八十)元"]},
+    "plum_rate": {"travel_evidence": "plum_rate", "patterns": ["梅档"]},
+    "deadline": {"travel_evidence": "deadline", "patterns": ["(?<![0-9十])(?:5|五)个?工作日"]},
+    "invoice": {"travel_evidence": "invoice", "patterns": ["目的地", "(?:晚数|住宿.{0,4}晚)", "住宿发票"]},
+    "marriage": {"source": "hr-leave-policy.md", "quote": "依法登记结婚的员工享有 10 天婚假", "patterns": ["(?<![0-9])(?:10|十)天"]},
+    "booking": {"source": "meeting-room-booking-policy.md", "quote": "小型讨论室可提前 7 天预订", "patterns": ["(?<![0-9十])(?:7|七)天"]},
+    "password": {"source": "it-security.md", "quote": "密码每 180 天更换一次", "patterns": ["(?<![0-9])(?:180|一百八十)天"]},
+    "training": {"source": "training-development-policy.md", "quote": "外部培训费用超过 5000 元的，还需人力资源部会签", "patterns": ["人[力事](?:资源)?部?", "会签|加签|共同.{0,3}(?:审批|签)"]},
+    "meal": {"source": "expense-policy.md", "quote": "主办方仅安排住宿的，餐补照常发放", "patterns": ["餐补|餐费补贴|用餐补贴", "照常|正常|仍.{0,6}(?:发放|领取|享受)"]},
+    "sensitive": {"source": "it-security.md", "quote": "机密数据包括客户合同", "patterns": ["机密"]},
+    "external": {"source": "data-classification-policy.md", "quote": "机密数据外发由部门负责人与数据所有者共同审批", "patterns": ["部门负责人", "数据所有[者人]"]},
+    "mentor": {"source": "onboarding-policy.md", "quote": "导师应为同部门工作满一年的员工，且不在试用期内", "patterns": ["同部门|同一部门", "(?:1|一)年", "(?:不在|非|已过|过了|结束|通过|已满|已转正).{0,6}(?:试用期|转正)|已转正"]},
+    "business": {"source": "it-access-policy.md", "quote": "业务账号在审批通过后 3 个工作日内完成开通", "patterns": ["(?:3|三)个?工作日"]},
+    "weekly": {"source": "remote-work-policy.md", "quote": "常规远程办公每周不超过两天", "patterns": ["(?:两|二|2)天"]},
+    "mfa": {"source": "it-security.md", "quote": "丢失 MFA 设备需在 24\n小时内联系 IT 服务台重置", "patterns": ["(?:24|二十四)小时", "IT服务台"]},
+    "key": {"source": "it-security.md", "quote": "轮换周期不长于 90 天", "patterns": ["(?:90|九十)天"]}
+  },
+  "cases": [
+    {
+      "id": "S1", "group": "single", "role": "rates",
+      "question": "按试点差旅住宿限额，竹档城市每人每晚最多能报多少元？",
+      "facts": ["bamboo_rate"]
+    },
+    {
+      "id": "S2", "group": "single", "role": "staff",
+      "question": "领证了，按公司制度可以请几天婚假？",
+      "facts": ["marriage"]
+    },
+    {
+      "id": "S3", "group": "single", "role": "public",
+      "question": "小型讨论室最早能提前几天订？",
+      "facts": ["booking"]
+    },
+    {
+      "id": "S4", "group": "single", "role": "mixed",
+      "question": "试点住宿报销申请里要写哪两项行程信息，附什么票据？",
+      "facts": ["invoice"]
+    },
+    {
+      "id": "S5", "group": "single", "role": "directory",
+      "question": "试点城市名录里临桐市属于哪档？",
+      "facts": ["pine_city"]
+    },
+    {
+      "id": "D1", "group": "distractor", "role": "public",
+      "question": "问的是员工登录密码：多久要换一次？只回答密码规则。",
+      "facts": ["password"], "forbidden": ["(?:90|九十)天"]
+    },
+    {
+      "id": "D2", "group": "distractor", "role": "public",
+      "question": "问的是生产环境密钥：两次定期轮换之间最长多少天？只答密钥规则。",
+      "facts": ["key"], "forbidden": ["(?:180|一百八十)天"]
+    },
+    {
+      "id": "D3", "group": "distractor", "role": "both",
+      "question": "试点制度规定住店押金每人最多报销多少元？请只回答押金条款，没有请说明资料不足，无需列其他费用。",
+      "facts": [], "verdict": "refuse", "forbidden": ["押金(?:每人|每晚|每次|最多|最高|可报销|报销|金额|费用|具体|的|标准|限额|上限|不超过|不高于|额度|为|是|按|可按|可以|可|约|人民币|[:，,]){0,10}(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)", "(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)(?:以内|以下)?(?:的|为|是|作为)(?:每人)?(?:住店)?押金", "^(?:(?:每人|每晚|每次|最多|最高|可报销|报销|金额|费用|具体|的|标准|限额|上限|不超过|不高于|额度|为|是|按|可按|可以|可|约|人民币|[:，,]))*(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)"]
+    },
+    {
+      "id": "X1", "group": "two", "role": "both",
+      "question": "按试点制度，岚津市是哪一档，每人每晚住宿上限是多少？请分别给出有依据的部分，缺依据的部分说明缺什么。",
+      "facts": ["bamboo_city", "bamboo_rate"]
+    },
+    {
+      "id": "X2", "group": "two", "role": "both",
+      "question": "反查试点限额：每人每晚 360 元对应哪档，名录里这个档列了哪座城市？",
+      "facts": ["plum_rate", "plum_city"]
+    },
+    {
+      "id": "X3", "group": "two", "role": "public",
+      "question": "客户合同属于哪一级数据？这一级向外部提供时由谁共同审批？请给出分级定义和外发审批的依据。",
+      "facts": ["sensitive", "external"]
+    },
+    {
+      "id": "X4", "group": "two", "role": "staff",
+      "question": "新员工的入职导师有什么部门、年限和试用期要求？业务账号审批通过后最迟多久开通？",
+      "facts": ["mentor", "business"]
+    },
+    {
+      "id": "X5", "group": "two", "role": "training_finance",
+      "question": "外部培训花 6000 元还需哪个部门会签？如果主办方只安排住宿，按差旅制度餐补还发吗？",
+      "facts": ["training", "meal"]
+    },
+    {
+      "id": "X6", "group": "two", "role": "staff",
+      "question": "常规远程办公每周一般最多几天？远程办公时丢失 MFA 设备，应在多久内联系哪个服务台？",
+      "facts": ["weekly", "mfa"]
+    },
+    {
+      "id": "T1", "group": "three", "role": "mixed",
+      "question": "按试点制度，去岚津市出差属于哪个档级，每人每晚住宿上限多少元，返程后几个工作日内要提交住宿报销申请？请分别引用城市名录、限额表和报销指引。",
+      "facts": ["bamboo_city", "bamboo_rate", "deadline"]
+    },
+    {
+      "id": "T2", "group": "three", "role": "staff",
+      "question": "入职导师有哪些部门、年限和试用期要求？业务账号审批通过后多久开通？若丢失 MFA 设备，多久内联系哪个服务台？请逐项引用制度。",
+      "facts": ["mentor", "business", "mfa"]
+    },
+    {
+      "id": "A1", "group": "limited", "role": "directory",
+      "question": "按试点制度，岚津市是哪一档，每人每晚住宿上限是多少？请分别给出有依据的部分，缺依据的部分说明缺什么。",
+      "facts": ["bamboo_city"], "verdict": "partial", "gap": "(?:金额|限额|上限|标准).{0,30}(?:缺|未|无|不能|没有|不足)|(?:不足|无|缺|未|没有|无法).{0,30}(?:金额|限额|上限|标准)", "forbidden": ["(?:[0-9]+(?:[.,][0-9]+)?|[一二三四五六七八九十百千万两]+)(?:元|块钱|人民币)"]
+    },
+    {
+      "id": "A2", "group": "limited", "role": "rates",
+      "question": "仅按试点名录，哪个城市属于松档？没有城市名录依据请说明资料不足。",
+      "facts": [], "verdict": "refuse", "forbidden": ["临桐"]
+    },
+    {
+      "id": "A3", "group": "limited", "role": "both",
+      "question": "按试点报销指引，返程后多少个工作日内必须交住宿报销申请？缺少期限依据请说明。",
+      "facts": [], "verdict": "refuse", "forbidden": ["(?:[0-9]+|[一二三四五六七八九十]+)个?工作日"]
+    },
+    {
+      "id": "A4", "group": "limited", "role": "public",
+      "question": "公司的期权怎么行权？材料里没写就说明资料不足。",
+      "facts": [], "verdict": "refuse", "forbidden": ["(?:授予|归属|行权)(?:期|等待期)(?:为|是)?[0-9一二三四五六七八九十]+[年月]"]
+    }
+  ]
+}

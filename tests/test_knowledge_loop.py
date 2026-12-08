@@ -41,6 +41,39 @@ class KnowledgeLoopTest(unittest.TestCase):
     def ctx(self, model):
         return ToolContext(Mock(), Mock(), ("public",), model)
 
+    def test_enough_evidence_after_one_search(self):
+        model = generator([search("竹档"), finish([1]), "竹档每晚480元[1]。"])
+        with patch("app.tools.retrieve", return_value=[chunk(1, "竹档每晚480元")]):
+            result = run_knowledge_loop(self.ctx(model), "竹档每晚多少？")
+        self.assertEqual([e.tool for e in result.events], ["search_documents", "answer_with_citations"])
+        self.assertEqual([c.chunk.chunk_id for c in result.answer.citations], [1])
+
+    def test_empty_search_can_continue(self):
+        model = generator([search("生僻说法"), search("住宿期限"), finish([2]), "期限为五天[1]。"])
+        with patch("app.tools.retrieve", side_effect=[[], [chunk(2, "住宿期限为五天")]]):
+            result = run_knowledge_loop(self.ctx(model), "住宿期限？")
+        second_prompt = json.loads(model.complete.call_args_list[1].args[0][1]["content"])
+        self.assertEqual(second_prompt["previous_searches"], [{"query": "生僻说法", "chunk_ids": []}])
+        self.assertEqual(result.events[-1].summary["search_origins"], {"2": [1]})
+        self.assertEqual([c.chunk.chunk_id for c in result.answer.citations], [2])
+
+    def test_only_visible_half_is_answered(self):
+        city = chunk(1, "岚津属于竹档", ("travel-directory",))
+        rate = chunk(2, "竹档每晚480元", ("travel-rates",))
+        model = generator([search("岚津"), search("竹档限额"), finish([1]),
+                           "岚津属于竹档[1]。现有资料未覆盖金额。"])
+        def retrieve(conn, embedder, query, *, principal_tags, **kwargs):
+            candidates = [city] if query == "岚津" else [rate]
+            return [c for c in candidates if set(c.acl_tags).intersection(principal_tags)]
+
+        ctx = ToolContext(Mock(), Mock(), ("travel-directory",), model)
+        with patch("app.tools.retrieve", side_effect=retrieve):
+            result = run_knowledge_loop(ctx, "岚津是什么档级，住宿多少钱？")
+        self.assertEqual([e.summary["result_count"] for e in result.events[:-1]], [1, 0])
+        self.assertEqual([c.chunk.chunk_id for c in result.answer.citations], [1])
+        self.assertNotIn("480", str(model.complete.call_args_list))
+        self.assertIn("未覆盖金额", result.answer.text)
+
     def test_model_reads_results_and_combines_evidence(self):
         model = generator([search("项目A延期"), search("组件B发布"),
                            finish([1, 2]), "A受B阻塞[1]，B因测试未通过推迟[2]。"])
@@ -52,6 +85,7 @@ class KnowledgeLoopTest(unittest.TestCase):
         self.assertEqual(result.events[-1].summary["search_origins"], {"1": [0], "2": [1]})
         second_prompt = model.complete.call_args_list[1].args[0][1]["content"]
         self.assertIn("A依赖组件B", second_prompt)
+        self.assertEqual(result.events[1].validated_args["query"], "组件B发布")
 
     def test_repeat_stops_before_duplicate_execution(self):
         model = generator([search("项目 A"), search("项目  A")])
@@ -72,11 +106,13 @@ class KnowledgeLoopTest(unittest.TestCase):
                 run_knowledge_loop(self.ctx(model), "why")
         self.assertEqual(model.complete.call_count, 1)
 
-    def test_limits(self):
+    def test_step_limit(self):
         with patch("app.tools.retrieve", return_value=[]):
             with self.assertRaisesRegex(OrchestrationError, "step_limit"):
                 run_knowledge_loop(self.ctx(generator([search("q")])), "why",
                                    limits=LoopLimits(max_steps=1))
+
+    def test_token_limit(self):
         model = generator([])
         with self.assertRaisesRegex(OrchestrationError, "token_limit"):
             run_knowledge_loop(self.ctx(model), "why", limits=LoopLimits(token_budget=1))

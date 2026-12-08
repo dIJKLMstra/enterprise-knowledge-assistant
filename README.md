@@ -195,13 +195,15 @@ EKA_DEBUG_TOKENS='trace-demo;travel-demo;mixed-demo' .venv/bin/python -m uvicorn
 
 混合演示使用 `mixed-demo`。问「按试点制度，去岚津市出差属于哪个档级，每人每晚住宿上限多少元，返程后几个工作日内要提交住宿报销申请？请分别引用城市名录、限额表和报销指引。」预期依次为竹档、480 元和 5 个工作日，最后一项出自 Markdown 指引。
 
-[验收题](docs/eval/travel-formats.json)记录问题、身份、答案要点、原文位置和授权矩阵。浏览器回归会提交三个问题，打开每条引用，检查原文，再用三种身份请求同一个链接。跨文档回归将单次召回限制为一个片段，并检查至少两次检索。普通网页使用默认召回数。
+[跨格式评测说明](docs/eval/travel-formats.md)列出了 11 道浏览器题及判定标准。每道作答题检查答案和引用中的具体原文，每个新出现的原文链接用四种演示身份重放。两道多轮题限定每轮只取一个片段；三格式混合题使用页面默认召回数。
 
-运行回归需要 Node.js、Chrome 和 Playwright。首次运行可将测试依赖安装到临时目录：
+运行回归需要上述四种验收身份、Node.js、Chrome 和 Playwright。默认跑全套，也可只跑快速组或指定题号。
 
 ```bash
 npm install --prefix /tmp/eka-browser-eval playwright
 NODE_PATH=/tmp/eka-browser-eval/node_modules node scripts/check_travel_formats.cjs
+NODE_PATH=/tmp/eka-browser-eval/node_modules node scripts/check_travel_formats.cjs smoke
+NODE_PATH=/tmp/eka-browser-eval/node_modules node scripts/check_travel_formats.cjs ACL-RATE,ACL-CITY
 ```
 
 ## 配置
@@ -229,6 +231,14 @@ Compose 只转发 `docker-compose.yml` 中显式列出的变量。需要额外�
 
 ## 测试与评测
 
+[知识问答 MVP 评测](docs/eval/README.md)分三组：20 道同题比较单次与多轮，8 个离线场景检查 Agent 执行过程，浏览器日常跑 3 题、发布前跑 11 题。
+
+```bash
+.venv/bin/python -m scripts.check_agent_scenarios
+.venv/bin/python -m scripts.compare_retrieval --check-index
+.venv/bin/python -m scripts.compare_retrieval --output /tmp/eka-paired.json
+```
+
 ```bash
 # 单元测试；API 测试需要 httpx
 .venv/bin/pip install -r requirements.txt httpx
@@ -245,7 +255,7 @@ EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
 # 真实本地模型冒烟，需要已缓存模型
 EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_live -v
 
-# 真实语义评测，需要已入库语料、本地模型与生成模型配置
+# 历史 W5 评测，需要已入库语料、本地模型与生成模型配置
 .venv/bin/python -m scripts.run_eval --subset frozen
 .venv/bin/python -m scripts.run_eval --write
 ```

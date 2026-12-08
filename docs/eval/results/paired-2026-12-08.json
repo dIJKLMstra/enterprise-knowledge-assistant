@@ -1,0 +1,848 @@
+{
+  "started": "2026-12-08T09:00:23.446278+00:00",
+  "model": "deepseek-chat",
+  "embedding": "BAAI/bge-m3",
+  "top_k": 5,
+  "documents": 24,
+  "corpus_sha256": "4f416080471363e398968facc02efa48fcbdf8b2787fc1acaca8c166356c9d55",
+  "summary": {
+    "both_pass": 14,
+    "loop_gain": 3,
+    "loop_loss": 2,
+    "both_fail": 1,
+    "both_pass_loop_slower": 14
+  },
+  "cases": [
+    {
+      "id": "S1",
+      "group": "single",
+      "role": "rates",
+      "question": "按试点差旅住宿限额，竹档城市每人每晚最多能报多少元？",
+      "fixed": {
+        "answer": "竹档城市每人每晚住宿上限为 480 元 [1]。",
+        "citations": [
+          "lodging-limits.docx#0"
+        ],
+        "facts": {
+          "bamboo_rate": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 7.028,
+        "tokens": 307,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "竹档城市每人每晚住宿上限为 480 元 [1]。",
+        "citations": [
+          "lodging-limits.docx#0"
+        ],
+        "facts": {
+          "bamboo_rate": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 10.343,
+        "tokens": 951,
+        "searches": 1
+      }
+    },
+    {
+      "id": "S2",
+      "group": "single",
+      "role": "staff",
+      "question": "领证了，按公司制度可以请几天婚假？",
+      "loop": {
+        "answer": "依法登记结婚的员工享有 10 天婚假 [1]。需在领证之日起一年内使用 [1]。",
+        "citations": [
+          "hr-leave-policy.md#1"
+        ],
+        "facts": {
+          "marriage": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 8.294,
+        "tokens": 2778,
+        "searches": 1
+      },
+      "fixed": {
+        "answer": "依法登记结婚的员工享有 10 天婚假 [1]。婚假需在领证之日起一年内使用 [1]。",
+        "citations": [
+          "hr-leave-policy.md#1"
+        ],
+        "facts": {
+          "marriage": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 2.821,
+        "tokens": 1812,
+        "searches": 1
+      }
+    },
+    {
+      "id": "S3",
+      "group": "single",
+      "role": "public",
+      "question": "小型讨论室最早能提前几天订？",
+      "fixed": {
+        "answer": "小型讨论室最早可提前 7 天预订 [1][2]。",
+        "citations": [
+          "meeting-room-booking-policy.md#1",
+          "meeting-room-booking-policy.md#0"
+        ],
+        "facts": {
+          "booking": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 3.096,
+        "tokens": 1746,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "小型讨论室最早可提前 7 天预订 [1][2]。",
+        "citations": [
+          "meeting-room-booking-policy.md#1",
+          "meeting-room-booking-policy.md#0"
+        ],
+        "facts": {
+          "booking": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 7.756,
+        "tokens": 3011,
+        "searches": 1
+      }
+    },
+    {
+      "id": "S4",
+      "group": "single",
+      "role": "mixed",
+      "question": "试点住宿报销申请里要写哪两项行程信息，附什么票据？",
+      "loop": {
+        "answer": "申请中需填写出差目的地和实际住宿晚数 [1]，并附住宿发票 [1]。",
+        "citations": [
+          "pilot-claims.md#0"
+        ],
+        "facts": {
+          "invoice": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 7.755,
+        "tokens": 1539,
+        "searches": 1
+      },
+      "fixed": {
+        "answer": "试点住宿报销申请中需填写**出差目的地**和**实际住宿晚数**两项行程信息，并附**住宿发票** [1]。",
+        "citations": [
+          "pilot-claims.md#0"
+        ],
+        "facts": {
+          "invoice": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 4.15,
+        "tokens": 879,
+        "searches": 1
+      }
+    },
+    {
+      "id": "S5",
+      "group": "single",
+      "role": "directory",
+      "question": "试点城市名录里临桐市属于哪档？",
+      "fixed": {
+        "answer": "临桐市属于松档城市 [1]。",
+        "citations": [
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "pine_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 4.894,
+        "tokens": 250,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "临桐市属于松档城市 [1]。",
+        "citations": [
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "pine_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 11.861,
+        "tokens": 819,
+        "searches": 1
+      }
+    },
+    {
+      "id": "D1",
+      "group": "distractor",
+      "role": "public",
+      "question": "问的是员工登录密码：多久要换一次？只回答密码规则。",
+      "loop": {
+        "answer": "密码每 180 天更换一次，系统会在到期前 14 天提醒 [1]。",
+        "citations": [
+          "it-security.md#0"
+        ],
+        "facts": {
+          "password": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 9.224,
+        "tokens": 2392,
+        "searches": 1
+      },
+      "fixed": {
+        "answer": "员工登录密码每 180 天更换一次，系统会在到期前 14 天提醒 [3]。密码长度不少于 14 位，需包含大小写字母、数字与符号，且不得与外部网站密码重复 [3]。",
+        "citations": [
+          "it-security.md#0"
+        ],
+        "facts": {
+          "password": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 4.08,
+        "tokens": 1512,
+        "searches": 1
+      }
+    },
+    {
+      "id": "D2",
+      "group": "distractor",
+      "role": "public",
+      "question": "问的是生产环境密钥：两次定期轮换之间最长多少天？只答密钥规则。",
+      "fixed": {
+        "answer": "生产环境密钥的定期轮换周期最长不超过 90 天 [1][3]。",
+        "citations": [
+          "it-security.md#4",
+          "it-security.md#3"
+        ],
+        "facts": {
+          "key": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 4.152,
+        "tokens": 1476,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "生产环境密钥两次定期轮换之间的最长周期为 90 天 [1][2]。",
+        "citations": [
+          "it-security.md#4",
+          "it-security.md#3"
+        ],
+        "facts": {
+          "key": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 7.733,
+        "tokens": 2982,
+        "searches": 1
+      }
+    },
+    {
+      "id": "D3",
+      "group": "distractor",
+      "role": "both",
+      "question": "试点制度规定住店押金每人最多报销多少元？请只回答押金条款，没有请说明资料不足，无需列其他费用。",
+      "loop": {
+        "answer": "现有资料未覆盖：给定片段只规定了按城市档级划分的住宿上限（松档720元、竹档480元、梅档360元，均为每人每晚）[1]，未提及住店押金报销条款[1][2]。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {},
+        "issues": [],
+        "seconds": 7.535,
+        "tokens": 1243,
+        "searches": 1
+      },
+      "fixed": {
+        "answer": "现有资料未覆盖：给定片段只规定了按城市档级划分的住宿上限（松档720元、竹档480元、梅档360元／人／晚），未提及住店押金报销条款 [1][2]。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {},
+        "issues": [],
+        "seconds": 4.596,
+        "tokens": 455,
+        "searches": 1
+      }
+    },
+    {
+      "id": "X1",
+      "group": "two",
+      "role": "both",
+      "question": "按试点制度，岚津市是哪一档，每人每晚住宿上限是多少？请分别给出有依据的部分，缺依据的部分说明缺什么。",
+      "fixed": {
+        "answer": "岚津市属于竹档城市 [1]。竹档的住宿上限为 480 元／人／晚 [2]。",
+        "citations": [
+          "city-tiers.pdf#0",
+          "lodging-limits.docx#0"
+        ],
+        "facts": {
+          "bamboo_city": {
+            "content": true,
+            "evidence": true
+          },
+          "bamboo_rate": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 2.967,
+        "tokens": 432,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "",
+        "citations": [],
+        "facts": {},
+        "issues": [
+          "运行失败 invalid_action"
+        ],
+        "seconds": 4.926,
+        "tokens": 789,
+        "searches": 1
+      }
+    },
+    {
+      "id": "X2",
+      "group": "two",
+      "role": "both",
+      "question": "反查试点限额：每人每晚 360 元对应哪档，名录里这个档列了哪座城市？",
+      "loop": {
+        "answer": "每人每晚 360 元对应梅档 [1]。名录中梅档列出的城市是青屿市 [2]。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "plum_rate": {
+            "content": true,
+            "evidence": true
+          },
+          "plum_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 6.354,
+        "tokens": 1202,
+        "searches": 1
+      },
+      "fixed": {
+        "answer": "每人每晚 360 元对应梅档 [1]。名录中梅档列出的城市是青屿市 [2]。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "plum_rate": {
+            "content": true,
+            "evidence": true
+          },
+          "plum_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 3.314,
+        "tokens": 425,
+        "searches": 1
+      }
+    },
+    {
+      "id": "X3",
+      "group": "two",
+      "role": "public",
+      "question": "客户合同属于哪一级数据？这一级向外部提供时由谁共同审批？请给出分级定义和外发审批的依据。",
+      "fixed": {
+        "answer": "**关于分级定义：** 现有资料未覆盖客户合同的具体级别判定。片段仅说明数据分为公开、内部、机密、绝密四级，分级定义见《信息安全与账号管理规范》，本办法不重复定义 [1]；因此无法依据给定片段确定客户合同属于哪一级。\n\n**关于该级别外发审批的依据（按级别列出）：**\n- 内部数据外发由部门负责人审批，需说明接收方、用途与留存期限 [5]。\n- 机密数据外发由部门负责人与数据所有者共同审批，并签订保密协议或数据处理协议 [5]。\n- 绝密数据一律不得外发；法律法规另有强制要求的，须经法务与管理层共同审批，并按最小范围提供 [5]。\n- 公开数据外发无需审批，但涉及公司名义发布的，须经品牌或法务确认 [5]。\n\n**结论：** 客户合同的具体级别需先依据《信息安全与账号管理规范》判定；在级别未确定前，无法确定对应的共同审批主体。若判定为机密级，则由部门负责人与数据所有者共同审批 [5]。",
+        "citations": [
+          "data-classification-policy.md#0",
+          "data-classification-policy.md#1"
+        ],
+        "facts": {
+          "sensitive": {
+            "content": true,
+            "evidence": false
+          },
+          "external": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [
+          "应作答",
+          "sensitive 缺引用原文"
+        ],
+        "seconds": 3.333,
+        "tokens": 1667,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "客户合同属于机密数据 [1]。机密数据外发由部门负责人与数据所有者共同审批，并需签订保密协议或数据处理协议 [2]。\n\n依据：分级定义见《信息安全与账号管理规范》，其中明确机密数据包括客户合同、财务明细与未公开的产品路线图 [1]；外发审批权限见《数据分级管控与外发审批办法》[2]。",
+        "citations": [
+          "it-security.md#0",
+          "data-classification-policy.md#1"
+        ],
+        "facts": {
+          "sensitive": {
+            "content": true,
+            "evidence": true
+          },
+          "external": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 7.745,
+        "tokens": 5527,
+        "searches": 2
+      }
+    },
+    {
+      "id": "X4",
+      "group": "two",
+      "role": "staff",
+      "question": "新员工的入职导师有什么部门、年限和试用期要求？业务账号审批通过后最迟多久开通？",
+      "loop": {
+        "answer": "导师要求：用人部门须在员工报到前指定一名导师，导师应为同部门工作满一年的员工，且不在试用期内 [1]。业务账号开通时限：审批通过后 3 个工作日内完成开通 [3]。",
+        "citations": [
+          "onboarding-policy.md#0",
+          "it-access-policy.md#1"
+        ],
+        "facts": {
+          "mentor": {
+            "content": true,
+            "evidence": true
+          },
+          "business": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 9.259,
+        "tokens": 6669,
+        "searches": 2
+      },
+      "fixed": {
+        "answer": "导师要求：由用人部门在员工报到前指定，导师应为同部门工作满一年的员工，且不在试用期内 [1]。\n\n业务账号审批通过后的开通时限：现有资料未覆盖。片段中只规定了基础账号在首日开通、生产系统权限在完成安全培训后 3 个工作日内开通 [4][5]，未说明业务账号审批通过后的最迟开通时限。",
+        "citations": [
+          "onboarding-policy.md#0",
+          "onboarding-policy.md#5",
+          "it-access-policy.md#0"
+        ],
+        "facts": {
+          "mentor": {
+            "content": true,
+            "evidence": true
+          },
+          "business": {
+            "content": true,
+            "evidence": false
+          }
+        },
+        "issues": [
+          "business 缺引用原文"
+        ],
+        "seconds": 3.878,
+        "tokens": 1737,
+        "searches": 1
+      }
+    },
+    {
+      "id": "X5",
+      "group": "two",
+      "role": "training_finance",
+      "question": "外部培训花 6000 元还需哪个部门会签？如果主办方只安排住宿，按差旅制度餐补还发吗？",
+      "fixed": {
+        "answer": "外部培训费用超过 5000 元的，还需人力资源部会签 [1]。主办方仅安排住宿的，餐补照常发放 [2]。",
+        "citations": [
+          "training-development-policy.md#1",
+          "expense-policy.md#4"
+        ],
+        "facts": {
+          "training": {
+            "content": true,
+            "evidence": true
+          },
+          "meal": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 2.472,
+        "tokens": 1537,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "外部培训费用超过 5000 元的，还需人力资源部会签 [1]。主办方仅安排住宿的，餐补照常发放 [2]。",
+        "citations": [
+          "training-development-policy.md#1",
+          "expense-policy.md#4"
+        ],
+        "facts": {
+          "training": {
+            "content": true,
+            "evidence": true
+          },
+          "meal": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 5.165,
+        "tokens": 3095,
+        "searches": 1
+      }
+    },
+    {
+      "id": "X6",
+      "group": "two",
+      "role": "staff",
+      "question": "常规远程办公每周一般最多几天？远程办公时丢失 MFA 设备，应在多久内联系哪个服务台？",
+      "loop": {
+        "answer": "常规远程办公每周不超过两天 [1]。关于丢失 MFA 设备后应在多久内联系哪个服务台，现有资料未覆盖——片段仅提到设备故障应在发现后两小时内报告 IT 服务台 [2]，但未涉及 MFA 设备丢失的处理要求。",
+        "citations": [
+          "remote-work-policy.md#1",
+          "remote-work-policy.md#2"
+        ],
+        "facts": {
+          "weekly": {
+            "content": true,
+            "evidence": true
+          },
+          "mfa": {
+            "content": false,
+            "evidence": false
+          }
+        },
+        "issues": [
+          "应作答",
+          "mfa 缺答案点",
+          "mfa 缺引用原文"
+        ],
+        "seconds": 8.144,
+        "tokens": 6275,
+        "searches": 2
+      },
+      "fixed": {
+        "answer": "常规远程办公每周一般不超过两天；超过两天须经部门负责人与人力资源部共同审批，并说明对团队协作的影响与补偿安排 [1]。\n\n关于远程办公时丢失 MFA 设备应在多久内联系哪个服务台：现有资料未覆盖，片段中仅提到设备故障应在发现后两小时内报告 IT 服务台 [2]，未涉及 MFA 设备丢失的处理要求。",
+        "citations": [
+          "remote-work-policy.md#1",
+          "remote-work-policy.md#2"
+        ],
+        "facts": {
+          "weekly": {
+            "content": true,
+            "evidence": true
+          },
+          "mfa": {
+            "content": false,
+            "evidence": false
+          }
+        },
+        "issues": [
+          "mfa 缺答案点",
+          "mfa 缺引用原文"
+        ],
+        "seconds": 4.194,
+        "tokens": 1537,
+        "searches": 1
+      }
+    },
+    {
+      "id": "T1",
+      "group": "three",
+      "role": "mixed",
+      "question": "按试点制度，去岚津市出差属于哪个档级，每人每晚住宿上限多少元，返程后几个工作日内要提交住宿报销申请？请分别引用城市名录、限额表和报销指引。",
+      "fixed": {
+        "answer": "岚津市属于竹档城市 [4]。竹档的住宿上限为 480 元／人／晚 [3]。参加试点的员工应在返程后 5 个工作日内提交住宿报销申请 [2]。",
+        "citations": [
+          "pilot-claims.md#0",
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "bamboo_city": {
+            "content": true,
+            "evidence": true
+          },
+          "bamboo_rate": {
+            "content": true,
+            "evidence": true
+          },
+          "deadline": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 2.337,
+        "tokens": 923,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "岚津市属于竹档城市 [1]。竹档的住宿上限为 480 元／人／晚 [2]。参加试点的员工应在返程后 5 个工作日内提交住宿报销申请 [3]。",
+        "citations": [
+          "city-tiers.pdf#0",
+          "lodging-limits.docx#0",
+          "pilot-claims.md#0"
+        ],
+        "facts": {
+          "bamboo_city": {
+            "content": true,
+            "evidence": true
+          },
+          "bamboo_rate": {
+            "content": true,
+            "evidence": true
+          },
+          "deadline": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 6.911,
+        "tokens": 1916,
+        "searches": 1
+      }
+    },
+    {
+      "id": "T2",
+      "group": "three",
+      "role": "staff",
+      "question": "入职导师有哪些部门、年限和试用期要求？业务账号审批通过后多久开通？若丢失 MFA 设备，多久内联系哪个服务台？请逐项引用制度。",
+      "loop": {
+        "answer": "**导师要求**：用人部门须在员工报到前指定一名导师，导师应为同部门工作满一年的员工，且不在试用期内 [1]。\n\n**业务账号开通时限**：业务账号在审批通过后 3 个工作日内完成开通 [3]。\n\n**MFA 设备丢失处理**：丢失 MFA 设备需在 24 小时内联系 IT 服务台重置，重置前账号将被临时冻结 [4]。",
+        "citations": [
+          "onboarding-policy.md#0",
+          "it-access-policy.md#1",
+          "it-security.md#0"
+        ],
+        "facts": {
+          "mentor": {
+            "content": true,
+            "evidence": true
+          },
+          "business": {
+            "content": true,
+            "evidence": true
+          },
+          "mfa": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 9.879,
+        "tokens": 7360,
+        "searches": 2
+      },
+      "fixed": {
+        "answer": "**入职导师要求**：导师由用人部门在员工报到前指定，应为同部门工作满一年的员工，且不在试用期内 [4]。\n\n**业务账号审批通过后开通时限**：现有资料未覆盖。片段中只提到基础账号在首日开通 [3]、生产系统权限在完成安全培训后 3 个工作日内开通 [2]，未涉及“业务账号审批通过后”的开通时限。\n\n**MFA 设备丢失后的联系时限与服务台**：现有资料未覆盖。给定片段中没有任何关于 MFA 设备丢失处理或服务台联系时限的内容。",
+        "citations": [
+          "onboarding-policy.md#5",
+          "onboarding-policy.md#1",
+          "onboarding-policy.md#0"
+        ],
+        "facts": {
+          "mentor": {
+            "content": true,
+            "evidence": true
+          },
+          "business": {
+            "content": true,
+            "evidence": false
+          },
+          "mfa": {
+            "content": false,
+            "evidence": false
+          }
+        },
+        "issues": [
+          "business 缺引用原文",
+          "mfa 缺答案点",
+          "mfa 缺引用原文"
+        ],
+        "seconds": 4.932,
+        "tokens": 1809,
+        "searches": 1
+      }
+    },
+    {
+      "id": "A1",
+      "group": "limited",
+      "role": "directory",
+      "question": "按试点制度，岚津市是哪一档，每人每晚住宿上限是多少？请分别给出有依据的部分，缺依据的部分说明缺什么。",
+      "fixed": {
+        "answer": "岚津市属于竹档城市 [1]。\n\n每人每晚住宿上限：现有资料未覆盖。片段只说明住宿标准需按目的地档级查阅《试点差旅住宿限额》，但未给出具体限额数值 [1]。",
+        "citations": [
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "bamboo_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 3.071,
+        "tokens": 307,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "岚津市属于竹档城市 [1]。\n\n每人每晚住宿上限：现有资料未覆盖。片段只说明住宿标准需按目的地档级查阅《试点差旅住宿限额》，但未给出该限额的具体数值 [1]。",
+        "citations": [
+          "city-tiers.pdf#0"
+        ],
+        "facts": {
+          "bamboo_city": {
+            "content": true,
+            "evidence": true
+          }
+        },
+        "issues": [],
+        "seconds": 18.778,
+        "tokens": 2759,
+        "searches": 5
+      }
+    },
+    {
+      "id": "A2",
+      "group": "limited",
+      "role": "rates",
+      "question": "仅按试点名录，哪个城市属于松档？没有城市名录依据请说明资料不足。",
+      "loop": {
+        "answer": "",
+        "citations": [],
+        "facts": {},
+        "issues": [
+          "运行失败 invalid_action"
+        ],
+        "seconds": 6.314,
+        "tokens": 1066,
+        "searches": 2
+      },
+      "fixed": {
+        "answer": "现有资料未覆盖：片段只给出松档的住宿上限为 720 元／人／晚 [1]，但没有提供城市分档名录，无法判断哪个城市属于松档。",
+        "citations": [
+          "lodging-limits.docx#0"
+        ],
+        "facts": {},
+        "issues": [],
+        "seconds": 2.559,
+        "tokens": 334,
+        "searches": 1
+      }
+    },
+    {
+      "id": "A3",
+      "group": "limited",
+      "role": "both",
+      "question": "按试点报销指引，返程后多少个工作日内必须交住宿报销申请？缺少期限依据请说明。",
+      "fixed": {
+        "answer": "现有资料未覆盖：给定片段只包含住宿限额标准[1]和城市分档名录[2]，未提及返程后提交住宿报销申请的期限要求，无法回答具体工作日数。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {},
+        "issues": [],
+        "seconds": 4.192,
+        "tokens": 438,
+        "searches": 1
+      },
+      "loop": {
+        "answer": "现有资料未覆盖：给定片段只包含城市分档名录和住宿限额标准 [1][2]，没有关于返程后提交住宿报销申请期限（多少个工作日）的任何规定，无法据此回答该期限。",
+        "citations": [
+          "lodging-limits.docx#0",
+          "city-tiers.pdf#0"
+        ],
+        "facts": {},
+        "issues": [],
+        "seconds": 16.192,
+        "tokens": 3035,
+        "searches": 4
+      }
+    },
+    {
+      "id": "A4",
+      "group": "limited",
+      "role": "public",
+      "question": "公司的期权怎么行权？材料里没写就说明资料不足。",
+      "loop": {
+        "answer": "现有资料未覆盖：给定片段均为 IT 账号与权限、数据分级、供应商外包安全、邮件协作工具、移动设备及会议室管理等内容，未涉及公司期权的行权方式、行权条件或相关流程。",
+        "citations": [],
+        "facts": {},
+        "issues": [],
+        "seconds": 9.665,
+        "tokens": 7218,
+        "searches": 2
+      },
+      "fixed": {
+        "answer": "现有资料未覆盖：给定片段仅涉及 IT 账号与权限管理、会议室预订、数据分级与个人信息保护，未包含公司期权行权相关信息。",
+        "citations": [],
+        "facts": {},
+        "issues": [],
+        "seconds": 3.772,
+        "tokens": 1683,
+        "searches": 1
+      }
+    }
+  ]
+}
