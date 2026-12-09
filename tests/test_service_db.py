@@ -16,7 +16,6 @@ import psycopg
 
 from app.audit_store import RunRecord, fetch_run, record
 from app.db import connect, ensure_schema
-from app.generate import Answer
 from app.service import AskRequest, Deps, answer
 from app.tools import AuditEvent
 

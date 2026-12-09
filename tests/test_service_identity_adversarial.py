@@ -32,7 +32,7 @@ class IdentityAdversarialTest(unittest.TestCase):
     def test_body_identity_variants_are_rejected_before_business(self):
         with _Client() as client, patch('app.main.answer') as business:
             for key in ('groups', 'principal_tags', 'acl'):
-                for value in (['finance'], {'finance': True}, None):
+                for value in ('finance', ['finance'], {'finance': True}, None):
                     with self.subTest(key=key, value=value):
                         response = client.post('/v1/ask', json={'question': 'q', key: value},
                                                headers={'Authorization': 'Bearer tok-hr'})

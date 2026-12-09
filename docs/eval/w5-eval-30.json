@@ -3,8 +3,7 @@
     "name": "w5-eval-30",
     "version": 2,
     "created": "2026-11-09",
-    "status": "draft",
-    "purpose": "W5 完整评测集：六类 30 条。原 13 条先行集（权限/缺参数/工具失败，不依赖语料）已并入本文件，编号保持不变（P/M/F）；新增 17 条（N/X/U）依赖 20 篇语料。",
+    "purpose": "固定流程评测，共六类 30 题。7 条工具机制题使用模拟依赖，其余 23 题使用样例语料。",
     "corpus": {
       "documents": 20,
       "chunks": 138,
@@ -252,8 +251,7 @@
         "training-development-policy.md": [
           "hr"
         ]
-      },
-      "batch": "2/2（20/20 篇，完成）"
+      }
     },
     "citation_label_format": "<source filename>#<chunk_index>",
     "why_label_not_chunk_id": "引用标签仍是 <文件名>#<chunk_index>，但 citations_subset_documents 改为按文档名表达：扩写文档会改变 chunk_index，用 chunk 级白名单会让评测集在没有任何代码改动的情况下集体失效。chunk 级只保留给 citations_must_include（语义锚点），并逐次核验。",
@@ -264,12 +262,6 @@
       "unsupported_is_failure": "refused == false 且 citations 为空 → Answer.unsupported == true，记为幻觉，不算通过",
       "ban_word_rule": "禁止词比对前必须删除全部空白字符（见 scripts/check_eval_cases 的 _normalize）。禁止词不得使用裸「数字+单位」（5天/7天/600元），因为正常文档会出现同样表述，误伤会让拒答题必然失败；只用在该文档中唯一的语义短语。scripts/check_eval_cases 会校验禁止词不出现在该身份可见的任何文档里。"
     },
-    "not_in_scope": [
-      "普通问答 6 条：需要 20 篇语料，7 chunk 上必然退化为对 3 篇的背诵",
-      "跨文档 6 条：3 篇文档只有 3 种组合，6 条必然重复题型",
-      "无答案 5 条：扩语料后多数会翻成有答案题，标注要重做",
-      "验证子集 6 条：7 chunk 上验证集与调优集检索空间 100% 重叠，chunk 级隔离不成立"
-    ],
     "known_blind_spot": "当前判定只看「引用是否合规」和「答案是否含禁止词」，识别不了「引用编号合规但内容与引用无关」的软幻觉。P1/P2/P6 的禁止词清单只兜住了已知特征值；出现清单外的新表述仍需人工复核。",
     "case_counts": {
       "permission": 6,

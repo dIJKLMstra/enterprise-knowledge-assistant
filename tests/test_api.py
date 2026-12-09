@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 
 from app.generate import Answer, Citation
-from app.identity import Principal, parse_principals_env
+from app.identity import parse_principals_env
 from app.main import app
 from app.retrieve import RetrievedChunk
 from app.service import AnswerResult
@@ -96,29 +96,7 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(a.json()["detail"], b.json()["detail"])
 
 
-class BodyWhitelistTest(unittest.TestCase):
-    """最要紧的四条：身份不能从请求体来。"""
-
-    def test_groups_in_body_is_rejected(self):
-        with _Client() as c:
-            r = c.post("/v1/ask",
-                       json={"question": "员工年假怎么算", "groups": ["hr"]},
-                       headers={"Authorization": "Bearer tok-hr"})
-        self.assertEqual(r.status_code, 422)
-
-    def test_principal_tags_in_body_is_rejected(self):
-        with _Client() as c:
-            r = c.post("/v1/ask",
-                       json={"question": "x", "principal_tags": ["finance"]},
-                       headers={"Authorization": "Bearer tok-hr"})
-        self.assertEqual(r.status_code, 422)
-
-    def test_acl_in_body_is_rejected(self):
-        with _Client() as c:
-            r = c.post("/v1/ask", json={"question": "x", "acl": "finance"},
-                       headers={"Authorization": "Bearer tok-hr"})
-        self.assertEqual(r.status_code, 422)
-
+class AskValidationTest(unittest.TestCase):
     def test_top_k_upper_bound(self):
         with _Client() as c:
             r = c.post("/v1/ask", json={"question": "x", "top_k": 100},

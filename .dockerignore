@@ -12,5 +12,14 @@ __pycache__/
 !.env.example
 docs/
 tests/
+output/
+tmp/
+*简历*
+**/*简历*
+**/*[Rr][Ee][Ss][Uu][Mm][Ee]*.pdf
+**/*[Rr][Ee][Ss][Uu][Mm][Ee]*.docx
+**/*[Rr][Ee][Ss][Uu][Mm][Ee]*.doc
+**/[Cc][Vv].pdf
+**/[Cc][Vv].docx
 *.log
 .DS_Store

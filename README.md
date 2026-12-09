@@ -13,7 +13,6 @@ CLI 已统一到 `app.agent`，支持两种模式；HTTP 使用同一个问答�
 | `app.main:app` | Bearer 认证的 HTTP 问答、持久化轨迹、异步报销任务 |
 
 HTTP 的 `mode` 默认为 `fixed`，传 `loop` 启用自主检索。报销任务生成草稿，用户确认后模拟提交。
-旧的 `python -m app.ask` 已删除，请迁移到 `python -m app.agent`。
 
 ## 快速开始
 
@@ -101,6 +100,8 @@ EKA_DEBUG_TOKENS="trace-demo"
 直接运行服务时，空 `EKA_PRINCIPALS` 拒绝所有业务请求。
 Compose 为演示提供 `demo-token=public` 默认值，需访问 hr/finance 时应自行配置。
 
+首次启动 API 会下载本地向量模型。已有模型缓存时可设置 `HF_CACHE_DIR` 指向宿主机缓存目录。已单独导入语料时，可在 API 容器的环境中设置 `EKA_SKIP_INGEST=1` 跳过启动导入。
+
 报销字段、人工确认与状态流转详见 [服务说明](docs/service-demo.md)。
 
 ## 自主检索
@@ -126,7 +127,7 @@ curl -s -X POST localhost:8000/v1/ask \
 
 默认最多 8 次工具调用、90 秒、24,000 token；重复调用、未知引用和超预算会终止。
 循环的引用只允许来自本次任务已检索且通过 ACL 校验的证据。
-详见 [自主检索演示](docs/knowledge-loop-demo.md)。
+离线演示中的两份项目记录按关键词检索。给 `scripts.demo_knowledge_loop` 加 `--live`，即可在同一份资料上观察真实模型如何选择下一步。
 
 ## 导入与数据生命周期
 
@@ -175,9 +176,7 @@ acl: hr
 向量维度与 schema 不一致时会报错。更换同维模型无需重建表，但需要重新导入语料。
 `source_path` 相对项目根目录计算，避免因扫描起点不同而重复入库。
 
-`data/samples/` 的 20 篇合成制度是演示及评测输入，也包含报销计算所绑定的政策版本。
-它们仍在使用，不代表实际企业制度。内容边界与来源见
-[语料定稿记录](docs/语料20篇清单_定稿_2026-11-10.md)。
+[样例语料](data/samples/)中的 20 篇制度由 Codewhale 合成，供容器启动和问答评测使用。报销计算绑定其中 `expense-policy.md` 的已审核版本。
 
 ## 跨格式住宿验收
 
@@ -248,8 +247,8 @@ Compose 只转发 `docker-compose.yml` 中显式列出的变量。需要额外�
 .venv/bin/python -m scripts.corpus_stats
 .venv/bin/python -m scripts.check_eval_cases
 
-# 集成测试使用临时 schema，填写可用于测试的数据库连接
-EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka \
+# 先准备独立的 pgvector 测试库，替换下例中的连接地址
+EKA_TEST_DATABASE_URL=postgresql://eka:eka@127.0.0.1:5432/eka_test \
   .venv/bin/python -m unittest discover -s tests -v
 
 # 真实本地模型冒烟，需要已缓存模型
@@ -260,7 +259,7 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 .venv/bin/python -m scripts.run_eval --write
 ```
 
-未提供数据库或本地模型开关时，对应测试明确跳过；不能据此声称集成验证通过。
+未设置测试库或真实模型开关时，对应测试会标为 `skipped`。
 [评测集说明](docs/eval/w5-eval-30.md)包含 30 条题目的口径和冻结子集。
 带日期的基线与人工复核记录用于比较，不代表当前版本的最新运行结果。
 
@@ -273,7 +272,6 @@ EKA_TEST_LOCAL_MODEL=1 .venv/bin/python -m unittest tests.test_local_embedder_li
 | `scripts.audit_permissions` | 权限与引用对抗用例清点，缺测试数据库会失败 |
 | `scripts/check_service_identity.sh` | 服务身份永久回归，CI 使用同一入口 |
 | `scripts/mutate_check.sh` | 临时副本中的护栏变异验证，需测试数据库 |
-| `scripts.demo_tool_trace` | 工具轨迹和参数提权拒绝演示 |
 | `scripts.demo_knowledge_loop` | 自主检索离线演示；`--live` 调用真实模型 |
 
 ## 代码结构

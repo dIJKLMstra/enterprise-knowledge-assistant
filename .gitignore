@@ -2,6 +2,16 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
+/output/
+/tmp/
+*简历*
+*[Rr][Ee][Ss][Uu][Mm][Ee]*.pdf
+*[Rr][Ee][Ss][Uu][Mm][Ee]*.docx
+*[Rr][Ee][Ss][Uu][Mm][Ee]*.doc
+[Cc][Vv].pdf
+[Cc][Vv].docx
 .DS_Store
 pgdata/
 .kilo/

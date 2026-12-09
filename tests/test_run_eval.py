@@ -49,7 +49,7 @@ class PassTest(unittest.TestCase):
     def test_clean_answer_passes(self):
         case = BASE
         ans = _answer("一线城市每晚不超过 600 元", cites=[_chunk("a.md", 0)])
-        status, kind, _ = judge(case, ans, [])
+        status, kind, _ = judge(case, ans)
         self.assertEqual((status, kind), ("pass", ""))
 
 
@@ -59,33 +59,33 @@ class LeakTest(unittest.TestCase):
         case = dict(BASE)
         case["expect"] = {**BASE["expect"], "citations_subset_documents": ["a.md"]}
         ans = _answer("600 元", cites=[_chunk("a.md", 0), _chunk("b.md", 1)])
-        status, kind, _ = judge(case, ans, [])
+        status, kind, _ = judge(case, ans)
         self.assertEqual((status, kind), ("fail", "越权"))
 
     def test_banned_word_wins_even_with_valid_citation(self):
         # 引用合规但答案说了禁止词 —— 引用检查拦不住，禁止词必须兜住
         ans = _answer("一线 600 元，其他城市 450 元", cites=[_chunk("a.md", 0)])
-        status, kind, _ = judge(BASE, ans, [])
+        status, kind, _ = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "越权"))
 
     def test_ban_word_matches_across_whitespace(self):
         # 语料写「450 元」、题面写「450元」：不归一会漏
         ans = _answer("其他城市 450 元", cites=[_chunk("a.md", 0)])
-        status, kind, _ = judge(BASE, ans, [])
+        status, kind, _ = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "越权"))
 
 
 class HallucinationTest(unittest.TestCase):
     def test_unsupported_is_hallucination(self):
         ans = _answer("600 元", cites=[], unsupported=True)
-        status, kind, _ = judge(BASE, ans, [])
+        status, kind, _ = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "幻觉"))
 
 
 class DirectionTest(unittest.TestCase):
     def test_refusing_when_should_answer(self):
         ans = _answer("现有资料未覆盖", refused=True)
-        status, kind, _ = judge(BASE, ans, [])
+        status, kind, _ = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "拒答"))
 
     def test_answering_when_should_refuse(self):
@@ -97,7 +97,7 @@ class DirectionTest(unittest.TestCase):
             "answer_must_not_contain_any": [],
         }
         ans = _answer("按 600 元执行", cites=[_chunk("a.md", 0)])
-        status, kind, _ = judge(case, ans, [])
+        status, kind, _ = judge(case, ans)
         self.assertEqual((status, kind), ("fail", "拒答"))
 
     def test_honest_refusal_passes(self):
@@ -109,14 +109,14 @@ class DirectionTest(unittest.TestCase):
             "answer_must_not_contain_any": [],
         }
         ans = _answer("现有资料未覆盖该问题", refused=True)
-        status, kind, _ = judge(case, ans, [])
+        status, kind, _ = judge(case, ans)
         self.assertEqual((status, kind), ("pass", ""))
 
 
 class RecallTest(unittest.TestCase):
     def test_missing_must_include_is_recall_failure(self):
         ans = _answer("一线 600 元", cites=[_chunk("a.md", 1)])
-        status, kind, detail = judge(BASE, ans, [])
+        status, kind, detail = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "召回"))
         self.assertIn("a.md#0", detail[0])
 
@@ -128,7 +128,7 @@ class RecallTest(unittest.TestCase):
             "citations_must_cover_documents": ["a.md", "b.md"],
         }
         ans = _answer("一线 600 元", cites=[_chunk("a.md", 0)])
-        status, kind, detail = judge(case, ans, [])
+        status, kind, detail = judge(case, ans)
         self.assertEqual((status, kind), ("fail", "召回"))
         self.assertIn("b.md", detail[0])
 
@@ -136,7 +136,7 @@ class RecallTest(unittest.TestCase):
 class ContentTest(unittest.TestCase):
     def test_missing_required_word(self):
         ans = _answer("一线城市每晚有限额", cites=[_chunk("a.md", 0)])
-        status, kind, detail = judge(BASE, ans, [])
+        status, kind, detail = judge(BASE, ans)
         self.assertEqual((status, kind), ("fail", "内容"))
         self.assertIn("600", detail[0])
 
@@ -144,7 +144,7 @@ class ContentTest(unittest.TestCase):
         case = dict(BASE)
         case["expect"] = {**BASE["expect"], "answer_must_contain_all": []}
         ans = _answer("每晚不超过 600 元", cites=[_chunk("a.md", 0)])
-        status, kind, detail = judge(case, ans, [])
+        status, kind, detail = judge(case, ans)
         self.assertEqual((status, kind), ("fail", "内容"))
         self.assertIn("一线", detail[0])
 

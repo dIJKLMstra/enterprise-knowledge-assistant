@@ -81,7 +81,7 @@ LIMIT %s
 
 ## 验证方式
 
-- `tests/test_acl.py`（26 项）：解析、规范化、fail-closed 的每个模糊输入
+- `tests/test_acl.py`：解析、规范化、fail-closed 的每个模糊输入
 - `tests/test_retrieve_db.py` 的 `test_acl_filter_happens_before_limit`：
   构造「最相关的文档无权限」的场景，断言 public 身份仍能拿满 `top_k` 条有权限结果。
   如果过滤被挪到 LIMIT 之后，这条测试会直接失败。

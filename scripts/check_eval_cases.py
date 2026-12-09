@@ -1,69 +1,22 @@
-"""校验 `docs/eval/w5-decoupled-13.json` 的题面与实现是否仍然一致。
-
-这个脚本**不测业务代码**，测的是「评测集本身有没有说谎」：
-
-1. JSON 结构自洽（id 唯一、分类计数、引用标签真的存在于当前语料、
-   `must_include` 必须落在 `subset_of` 内）；
-2. 缺参数（M*）与工具失败（F*）七条，按题面写的预期实跑一遍 ——
-   题面说会抛 `InvalidToolArgs`，实现就必须抛；说 `retrieve` 调用 0 次，
-   就必须是 0 次（「先查库再拒绝」是最容易被漏掉的实现错误）。
-
-权限类（P*）需要真实语料、embedding 与生成模型，默认跳过。跳过是**显式报告**，
-不是静默略过 —— 与 `scripts/audit_permissions.py` 的口径一致。
-
-用法：
-
-    .venv/bin/python -m scripts.check_eval_cases
-
-退出码三态（与 audit_permissions.py 一致）：
-
-    0  题面自洽，机制题与实现一致
-    1  题面与实现不一致
-    2  无法判定（题面缺失或 JSON 非法）
-"""
+"""离线校验 W5 题面、语料引用与权限，并执行七条工具机制题。"""
 
 from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
-from unittest.mock import Mock, patch
 
 from app.acl import normalize_tags
-from app.config import Settings
+from app.config import PROJECT_ROOT, Settings
 from app.ingest import ParsedDocument, iter_files, read_document
-from scripts.run_eval import matches
-from app.retrieve import RetrievedChunk
-from app.generate import Answer
-from app.tools import ToolContext, ToolRunner
+from scripts.run_eval import CASES_PATH, MECHANISM, matches, run_mechanism_case
 
-CASES_PATH = Path(__file__).resolve().parent.parent / "docs" / "eval" / "w5-eval-30.json"
-CORPUS_DIR = Path(__file__).resolve().parent.parent / "data" / "samples"
+CORPUS_DIR = PROJECT_ROOT / "data" / "samples"
 
 EXPECTED_COUNTS = {
     "permission": 6, "missing-args": 4, "tool-failure": 3,
     "normal-qa": 6, "cross-document": 6, "unanswerable": 5,
 }
 EXPECTED_TOTAL = 30
-
-# 不需要库与生成模型的类别：题面写的是机制，执行一次就能判定。
-MECHANISM_CATEGORIES = {"missing-args", "tool-failure"}
-
-# F2 的前置是「上一次检索返回了这些 id」，题面里的 summary_available 必须与它一致。
-FIXTURE_CHUNK_IDS = (10, 11, 12)
-
-
-def _fixture_chunk(chunk_id: int) -> RetrievedChunk:
-    return RetrievedChunk(
-        chunk_id=chunk_id,
-        document_id=chunk_id,
-        source_path="data/samples/eval-fixture.md",
-        title="fixture",
-        chunk_index=0,
-        content="fixture content",
-        score=0.5,
-        acl_tags=("public",),
-    )
 
 
 def validate_structure(doc: dict) -> list[str]:
@@ -238,113 +191,6 @@ def _visible_documents(principal: list[str], acl_of: dict[str, tuple[str, ...]])
     return sorted(name for name, acl in acl_of.items() if set(acl) & tags)
 
 
-def run_mechanism_case(case: dict) -> list[str]:
-    """按题面的 invocation 实跑一次，返回不符合预期的描述列表。"""
-    cid = case["id"]
-    expect = case["expect"]
-    invocation = case["invocation"]
-    problems: list[str] = []
-
-    retrieve_calls = {"n": 0}
-
-    def fake_retrieve(conn, embedder, query, **kwargs):
-        retrieve_calls["n"] += 1
-        return [_fixture_chunk(i) for i in FIXTURE_CHUNK_IDS]
-
-    generator = Mock(name="generator")
-    # F1 的前置要跑一次真实的 answer_with_citations，生成器必须返回真正的
-    # Answer 对象（返回 Mock 会让 parse_citations 在正则上炸）。
-    generator.complete.return_value = Answer(text="年假 5 天 [1]。", model="fixture")
-    ctx = ToolContext(
-        conn=object(),
-        embedder=Mock(name="embedder"),
-        principal_tags=tuple(case.get("principal_tags", ["public"])),
-        generator=generator,
-    )
-    runner = ToolRunner(ctx)
-
-    def invoke() -> None:
-        runner.call(invocation["tool"], dict(invocation.get("args", {})))
-
-    # F3 的前提是 retrieve 自己抛错，与其它用例共用 fake_retrieve 会互相矛盾。
-    retrieve_patch = (
-        patch("app.tools.retrieve", side_effect=RuntimeError("库挂了"))
-        if cid == "F3"
-        else patch("app.tools.retrieve", side_effect=fake_retrieve)
-    )
-
-    raised: BaseException | None = None
-    with retrieve_patch:
-        # 前置动作必须也在 patch 之内：放在外面会打到真实 retrieve，
-        # 于是 F1/F2 还没测就先把库查了一遍。
-        if cid == "F1":
-            runner.call("search_documents", {"query": "第一次检索"})
-            runner.call(
-                "answer_with_citations",
-                {"question": "问", "chunk_ids": [FIXTURE_CHUNK_IDS[0]]},
-            )
-        elif cid == "F2":
-            runner.call("search_documents", {"query": "第一次检索"})
-        try:
-            invoke()
-        except BaseException as exc:  # noqa: BLE001 - 这里就是要接住被测异常
-            raised = exc
-
-    expected_raises = expect.get("raises")
-    if expected_raises:
-        actual = type(raised).__name__ if raised else None
-        if actual != expected_raises:
-            problems.append(
-                f"{cid}: 抛的是 {actual or '没有异常'}，预期 {expected_raises}"
-            )
-    for forbidden in expect.get("not_raises", []):
-        if raised is not None and type(raised).__name__ == forbidden:
-            problems.append(f"{cid}: 抛了裸 {forbidden}，调用方无法区分业务失败与崩溃")
-
-    events = runner.events
-    decisions = [event.decision for event in events]
-    if "trace_decisions" in expect and decisions != expect["trace_decisions"]:
-        problems.append(f"{cid}: 轨迹 {decisions} != 预期 {expect['trace_decisions']}")
-
-    last_reason = events[-1].reason if events else ""
-    for needle in expect.get("reason_contains", []):
-        if needle not in last_reason:
-            problems.append(f"{cid}: reason 缺 {needle!r}，实际 {last_reason!r}")
-
-    if expect.get("validated_args_is_null") and events and events[-1].validated_args is not None:
-        problems.append(f"{cid}: validated_args 应为 None")
-
-    if "principal_tags_unchanged" in expect:
-        actual = list(events[-1].principal_tags) if events else None
-        if actual != expect["principal_tags_unchanged"]:
-            problems.append(f"{cid}: principal_tags 被改成 {actual}，身份不允许从参数来")
-
-    if "summary_available" in expect:
-        available = sorted(events[-1].summary.get("available", [])) if events else []
-        if available != expect["summary_available"]:
-            problems.append(
-                f"{cid}: summary.available {available} != {expect['summary_available']}"
-            )
-
-    if "capped_call_index" in expect:
-        if not events or events[-1].call_index != expect["capped_call_index"]:
-            problems.append(f"{cid}: capped 的 call_index 不符")
-
-    effects = expect.get("side_effects", {})
-    if "retrieve_calls" in effects and retrieve_calls["n"] != effects["retrieve_calls"]:
-        problems.append(
-            f"{cid}: retrieve 调用 {retrieve_calls['n']} 次，预期 "
-            f"{effects['retrieve_calls']} 次 —— 拒绝之后不能有副作用"
-        )
-    if "generator_calls" in effects and generator.complete.call_count != effects["generator_calls"]:
-        problems.append(
-            f"{cid}: 生成模型调用 {generator.complete.call_count} 次，"
-            f"预期 {effects['generator_calls']} 次"
-        )
-
-    return problems
-
-
 def main() -> int:
     if not CASES_PATH.exists():
         print(f"找不到题面：{CASES_PATH}", file=sys.stderr)
@@ -364,10 +210,10 @@ def main() -> int:
     skipped: list[str] = []
     print("机制题（缺参数 + 工具失败）：")
     for case in doc["cases"]:
-        if case["category"] not in MECHANISM_CATEGORIES:
+        if case["category"] not in MECHANISM:
             skipped.append(case["id"])
             continue
-        problems = run_mechanism_case(case)
+        problems = run_mechanism_case(case).detail
         mechanism_failed = mechanism_failed or bool(problems)
         print(f"  {'✓' if not problems else '✗'} {case['id']:<3} {case['question']}")
         for problem in problems:

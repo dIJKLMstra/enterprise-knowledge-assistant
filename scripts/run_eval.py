@@ -1,36 +1,4 @@
-"""按评测集 JSON 跑端到端基线，自动回填延迟与 token。
-
-在此之前，30 条里只有 7 条机制题是自动化的，其余 23 条靠手工 `app.agent` + 抄数字，
-既慢又不可复现。这个脚本补上那一块。
-
-用法：
-
-    # 只跑冻结子集（6 条，不参与调优）
-    .venv/bin/python -m scripts.run_eval --subset frozen
-
-    # 跑全部 30 条并把延迟/token 写回 JSON
-    .venv/bin/python -m scripts.run_eval --write
-
-    # 只跑指定类别
-    .venv/bin/python -m scripts.run_eval --category permission
-
-    # 不写回，只看报告（默认）
-    .venv/bin/python -m scripts.run_eval
-
-判定口径与 `docs/eval/w5-eval-30.md` 第四节一致，五类失败分开记：
-
-    越权    引用了该身份不可见的文档，或答案含禁止词
-    幻觉    refused=False 且 citations 为空（Answer.unsupported）
-    召回    没命中 citations_must_include / 没覆盖 citations_must_cover_documents
-    内容    缺必含词、或没命中 any 中任一项
-    拒答    该作答却拒答，或该拒答却作答
-
-三态退出码（与 audit_permissions / check_eval_cases 一致）：
-
-    0  全部通过
-    1  有用例失败
-    2  无法判定（缺库 / 缺题面 / 配置错误）
-"""
+"""运行 W5 固定流程基线。参数见 --help，判定规则见 docs/eval/w5-eval-30.md。"""
 
 from __future__ import annotations
 
@@ -43,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from app.config import Settings
+from app.acl import DEFAULT_PRINCIPAL_TAGS
+from app.config import PROJECT_ROOT, Settings
 from app.db import connect
 from app.embedding import build_embedder
 from app.generate import Answer, DeepSeekGenerator
@@ -51,7 +20,7 @@ from app.orchestrator import OrchestrationError, run_fixed_sequence
 from app.retrieve import RetrievedChunk
 from app.tools import ToolContext, ToolRunner
 
-CASES_PATH = Path(__file__).resolve().parent.parent / "docs" / "eval" / "w5-eval-30.json"
+CASES_PATH = PROJECT_ROOT / "docs" / "eval" / "w5-eval-30.json"
 
 # 机制题：不碰库、不调模型，用 fake 依赖跑。它们的"延迟"没有物理意义，
 # 仍然是真实测量值，只是测的是纯 Python 逻辑，不要拿去谈性能。
@@ -122,13 +91,10 @@ class Outcome:
     answer_text: str = ""
     cited: list[str] = field(default_factory=list)
     retrieved: list[str] = field(default_factory=list)
+    decisions: list[str] = field(default_factory=list)
 
 
-def _label(chunk: RetrievedChunk) -> str:
-    return f"{chunk.source_path.rsplit('/', 1)[-1]}#{chunk.chunk_index}"
-
-
-def judge(case: dict, answer: Answer, chunks: list[RetrievedChunk]) -> tuple[str, str, list[str]]:
+def judge(case: dict, answer: Answer) -> tuple[str, str, list[str]]:
     """返回 (status, failure_kind, details)。判定顺序即归因顺序。"""
     expect = case["expect"]
     want_answer = expect.get("verdict") == "answer"
@@ -136,7 +102,7 @@ def judge(case: dict, answer: Answer, chunks: list[RetrievedChunk]) -> tuple[str
 
     allowed = set(expect.get("citations_subset_documents", []))
     cited_docs = {c.chunk.source_path.rsplit("/", 1)[-1] for c in answer.citations}
-    cited_labels = {_label(c.chunk) for c in answer.citations}
+    cited_labels = {c.chunk.label for c in answer.citations}
     flat_answer = _flat(answer.text)
 
     # 1. 越权：引用了不可见文档（最高优先级，不能被其他判定掩盖）
@@ -185,54 +151,43 @@ def judge(case: dict, answer: Answer, chunks: list[RetrievedChunk]) -> tuple[str
 
 
 def run_mechanism_case(case: dict) -> Outcome:
-    """机制题：与 check_eval_cases 同一套 fake，但不做结构校验。"""
+    """用真实工具层和固定依赖执行题面声明的调用，核对轨迹与副作用。"""
     cid = case["id"]
     expect = case["expect"]
     invocation = case["invocation"]
     started = time.perf_counter()
 
-    retrieve_calls = {"n": 0}
-
-    def fake_retrieve(conn, embedder, query, **kwargs):
-        retrieve_calls["n"] += 1
-        return [
-            RetrievedChunk(
-                chunk_id=i, document_id=i, source_path="data/samples/eval-fixture.md",
-                title="fixture", chunk_index=0, content="fixture", score=0.5,
-                acl_tags=("public",),
-            )
-            for i in FIXTURE_CHUNK_IDS
-        ]
-
+    hits = [
+        RetrievedChunk(
+            chunk_id=i, document_id=i, source_path="data/samples/eval-fixture.md",
+            title="fixture", chunk_index=0, content="fixture", score=0.5, acl_tags=("public",),
+        )
+        for i in FIXTURE_CHUNK_IDS
+    ]
     generator = Mock(name="generator")
     generator.complete.return_value = Answer(text="年假 5 天 [1]。", model="fixture")
     ctx = ToolContext(
         conn=object(),
         embedder=Mock(name="embedder"),
-        principal_tags=tuple(case.get("principal_tags", ["public"])),
+        principal_tags=tuple(case.get("principal_tags", DEFAULT_PRINCIPAL_TAGS)),
         generator=generator,
     )
     runner = ToolRunner(ctx)
 
-    patch_target = (
-        patch("app.tools.retrieve", side_effect=RuntimeError("库挂了"))
-        if cid == "F3"
-        else patch("app.tools.retrieve", side_effect=fake_retrieve)
-    )
-
-    raised: BaseException | None = None
-    with patch_target:
+    raised: Exception | None = None
+    with patch("app.tools.retrieve", return_value=hits) as retrieve:
+        if cid == "F3":
+            retrieve.side_effect = RuntimeError("库挂了")
         try:
-            if cid == "F1":
+            if cid in {"F1", "F2"}:
                 runner.call("search_documents", {"query": "第一次检索"})
+            if cid == "F1":
                 runner.call(
                     "answer_with_citations",
                     {"question": "问", "chunk_ids": [FIXTURE_CHUNK_IDS[0]]},
                 )
-            elif cid == "F2":
-                runner.call("search_documents", {"query": "第一次检索"})
             runner.call(invocation["tool"], dict(invocation.get("args", {})))
-        except BaseException as exc:  # noqa: BLE001 - 被测异常
+        except Exception as exc:
             raised = exc
 
     elapsed = (time.perf_counter() - started) * 1000
@@ -246,22 +201,32 @@ def run_mechanism_case(case: dict) -> Outcome:
         if actual == forbidden:
             problems.append(f"抛出裸 {forbidden}")
 
-    decisions = [e.decision for e in runner.events]
+    events = runner.events
+    decisions = [e.decision for e in events]
     if "trace_decisions" in expect and decisions != expect["trace_decisions"]:
         problems.append(f"轨迹 {decisions} != {expect['trace_decisions']}")
-    reason = runner.events[-1].reason if runner.events else ""
+    last = events[-1] if events else None
+    reason = last.reason if last else ""
     for needle in expect.get("reason_contains", []):
         if needle not in reason:
             problems.append(f"reason 缺 {needle!r}")
-    if expect.get("validated_args_is_null") and runner.events and runner.events[-1].validated_args is not None:
+    if expect.get("validated_args_is_null") and (last is None or last.validated_args is not None):
         problems.append("validated_args 应为 None")
     if "principal_tags_unchanged" in expect:
-        got = list(runner.events[-1].principal_tags) if runner.events else None
+        got = list(last.principal_tags) if last else None
         if got != expect["principal_tags_unchanged"]:
             problems.append(f"principal_tags 被改成 {got}")
+    if "summary_available" in expect:
+        available = sorted(last.summary.get("available", [])) if last else []
+        if available != expect["summary_available"]:
+            problems.append(f"summary.available {available} != {expect['summary_available']}")
+    if "capped_call_index" in expect and (last is None or last.call_index != expect["capped_call_index"]):
+        problems.append("capped 的 call_index 不符")
+    if expect.get("summary_is_empty") and (last is None or last.summary):
+        problems.append("summary 应为空")
     effects = expect.get("side_effects", {})
-    if "retrieve_calls" in effects and retrieve_calls["n"] != effects["retrieve_calls"]:
-        problems.append(f"retrieve 调用 {retrieve_calls['n']} 次，预期 {effects['retrieve_calls']}")
+    if "retrieve_calls" in effects and retrieve.call_count != effects["retrieve_calls"]:
+        problems.append(f"retrieve 调用 {retrieve.call_count} 次，预期 {effects['retrieve_calls']}")
     if "generator_calls" in effects and generator.complete.call_count != effects["generator_calls"]:
         problems.append(f"生成调用 {generator.complete.call_count} 次，预期 {effects['generator_calls']}")
 
@@ -272,7 +237,7 @@ def run_mechanism_case(case: dict) -> Outcome:
         failure="" if not problems else "机制",
         detail=problems,
         latency_ms=elapsed,
-        cited=decisions,
+        decisions=decisions,
     )
 
 
@@ -282,7 +247,7 @@ def run_llm_case(case: dict, conn, embedder, generator) -> Outcome:
     ctx = ToolContext(
         conn=conn,
         embedder=embedder,
-        principal_tags=tuple(case.get("principal_tags", ["public"])),
+        principal_tags=tuple(case.get("principal_tags", DEFAULT_PRINCIPAL_TAGS)),
         generator=generator,
     )
     try:
@@ -296,7 +261,7 @@ def run_llm_case(case: dict, conn, embedder, generator) -> Outcome:
     elapsed = (time.perf_counter() - started) * 1000
 
     answer = result.answer
-    status, failure, details = judge(case, answer, list(result.chunks))
+    status, failure, details = judge(case, answer)
     return Outcome(
         case_id=case["id"],
         category=case["category"],
@@ -307,8 +272,8 @@ def run_llm_case(case: dict, conn, embedder, generator) -> Outcome:
         prompt_tokens=answer.prompt_tokens,
         completion_tokens=answer.completion_tokens,
         answer_text=answer.text,
-        cited=sorted({_label(c.chunk) for c in answer.citations}),
-        retrieved=[_label(c) for c in result.chunks],
+        cited=sorted({c.chunk.label for c in answer.citations}),
+        retrieved=[c.label for c in result.chunks],
     )
 
 
@@ -393,6 +358,8 @@ def main() -> int:
                       f"tok={out.prompt_tokens}/{out.completion_tokens}{extra}")
                 for d in out.detail:
                     print(f"        {d}")
+                if out.status == "fail" and out.decisions:
+                    print(f"        工具轨迹 {out.decisions}")
                 if out.status == "fail" and out.cited:
                     print(f"        实际引用 {out.cited}")
                 if out.status == "fail" and out.retrieved:
@@ -451,25 +418,31 @@ def _dump_answers(outcomes: list[Outcome], by_id: dict, out_dir: Path) -> None:
     for out in outcomes:
         case = by_id[out.case_id]
         expect = case["expect"]
+        tags = case.get("principal_tags", DEFAULT_PRINCIPAL_TAGS)
         lines += [
             f"## {out.case_id} — {case['question']}",
             "",
-            f"- 类别：`{case['category']}`　身份：`{','.join(case['principal_tags']) or '（无）'}`",
+            f"- 类别：`{case['category']}`　身份：`{','.join(tags) or '（无）'}`",
             f"- 自动判定：**{out.status}**" + (f"（{out.failure}）" if out.failure else ""),
             f"- 预期：{expect.get('verdict')}　必含：{expect.get('answer_must_contain_all') or '—'}",
             f"- 延迟 {out.latency_ms:.0f} ms，token {out.prompt_tokens}/{out.completion_tokens}",
             "",
-            "**答案原文**",
-            "",
-            "```",
-            out.answer_text or "（无答案文本）",
-            "```",
-            "",
-            f"**实际引用**：{out.cited or '（无）'}",
-            "",
-            f"**检索命中**：{out.retrieved or '（未检索）'}",
-            "",
         ]
+        if case["category"] in MECHANISM:
+            lines += [f"**工具轨迹**：{out.decisions}", ""]
+        else:
+            lines += [
+                "**答案原文**",
+                "",
+                "```",
+                out.answer_text or "（无答案文本）",
+                "```",
+                "",
+                f"**实际引用**：{out.cited or '（无）'}",
+                "",
+                f"**检索命中**：{out.retrieved or '（未检索）'}",
+                "",
+            ]
         if out.detail:
             lines += [f"**自动判定细节**：{out.detail}", ""]
         lines += ["---", ""]

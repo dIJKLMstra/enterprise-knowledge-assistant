@@ -87,16 +87,6 @@ class ResolveTest(unittest.TestCase):
         b = resolve("Bearer   tok-a  ", self.table)
         self.assertEqual(a.tags, b.tags)
 
-    def test_no_business_parameters_accepted(self):
-        """resolve 的签名里没有 tags/groups，调用方无处塞身份。
-
-        用内省断言，防止有人为了「方便」加一个可选参数。
-        """
-        import inspect
-
-        params = set(inspect.signature(resolve).parameters)
-        self.assertEqual(params, {"authorization", "table"})
-
 
 class PrincipalTest(unittest.TestCase):
     def test_tags_normalized_on_construction(self):

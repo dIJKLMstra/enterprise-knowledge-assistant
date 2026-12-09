@@ -75,11 +75,6 @@ def _normalize(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
-def chunk_text(text: str, size: int = 500, overlap: int = 80) -> list[str]:
-    text = _normalize(text)
-    return [text[start:end] for start, end in _windows(text, size, overlap)]
-
-
 def chunk_passages(passages: list[Passage], size: int, overlap: int) -> list[Passage]:
     """Map document-wide windows back to the exact portions of their source units."""
     units = []

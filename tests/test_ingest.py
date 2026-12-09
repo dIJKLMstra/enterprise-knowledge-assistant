@@ -52,7 +52,6 @@ class SignatureTest(unittest.TestCase):
             chunk_size=500,
             chunk_overlap=80,
             max_seq_length=1024,
-            chunker_version=2,
         )
         base.update(overrides)
         return IngestParams(**base)
